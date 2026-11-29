@@ -81,6 +81,7 @@ var checkKeyToDisplay = map[string]string{
 	"changelog":               "Changelog",
 	"goLint":                  "Go linting",
 	"nativeBuild":             "Native build",
+	"e2e":                     "End-to-end tests",
 	"convexValidation":        "Convex validation",
 	"buildCheck":              "Build check",
 	"bundleCheck":             "Bundle check",
@@ -370,6 +371,7 @@ func printAvailableChecks() {
 	fmt.Println("  changelog          - Validate changelog entries")
 	fmt.Println("  goLint             - Go linting (if enabled)")
 	fmt.Println("  nativeBuild        - Native app compilation check (iOS/Android)")
+	fmt.Println("  e2e                - End-to-end suites whose paths changed (e2eConfig.suites), one at a time")
 	fmt.Println("  convexValidation   - Convex schema validation (if enabled)")
 	fmt.Println("  buildCheck         - Build verification (if enabled)")
 	fmt.Println("  bundleCheck        - Run app bundlers (e.g. expo export) without native compile")
@@ -581,6 +583,22 @@ func run() error {
 			} else {
 				printStatus("Native build", true, "")
 			}
+			return nil
+		})
+	}
+
+	if config.Features.E2E {
+		asyncCheck("End-to-end tests", "e2e", func() error {
+			if !compactMode() {
+				fmt.Println("================================")
+				fmt.Println("  END-TO-END TESTS")
+				fmt.Println("================================")
+			}
+			if err := checkE2E(stagedFiles, allFiles, config.E2E); err != nil {
+				printStatus("End-to-end tests", false, "")
+				return err
+			}
+			printStatus("End-to-end tests", true, "")
 			return nil
 		})
 	}
@@ -1153,6 +1171,8 @@ func runSpecificCheck(name string, config *Config, files []string) error {
 		return checkGoLint(files, config.GoLint)
 	case "nativeBuild":
 		return checkNativeBuild(files, config.NativeBuild)
+	case "e2e":
+		return checkE2E(files, allFiles, config.E2E)
 	case "convexValidation":
 		return checkConvex(config.Convex)
 	case "buildCheck":

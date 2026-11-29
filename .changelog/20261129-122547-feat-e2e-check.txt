@@ -1,0 +1,1 @@
+feat: add an e2e check that runs configured end-to-end suites whose paths changed, one at a time across the machine, with a timeout

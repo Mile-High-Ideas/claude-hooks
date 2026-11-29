@@ -147,6 +147,7 @@ Run `pre-commit --list` to see all available checks. Currently supported:
 | `goLint`            | Go linting (when enabled)                             |
 | `convexValidation`  | Convex functions compile (when enabled) — see [modes](#convex-validation-modes) |
 | `buildCheck`        | Build verification (when enabled)                     |
+| `e2e`               | End-to-end suites whose paths changed, one at a time, with a timeout — see [End-to-End Tests](#end-to-end-tests) |
 | `nextImageCheck`    | Verify Next.js `public/` asset references resolve (static) |
 | `nextLinkCheck`     | Verify Next.js internal links resolve (static / crawl / both) |
 
@@ -825,6 +826,56 @@ Validates Convex backend schema and generates updated type definitions.
 ### Build Check
 
 Verifies specified apps can build successfully.
+
+### End-to-End Tests
+
+Runs end-to-end suites (Playwright, Maestro, anything with a command) whose
+paths contain a staged file. Turn it on with `features.e2e` and list the suites
+in `e2eConfig`:
+
+```jsonc
+"features": { "e2e": true },
+"e2eConfig": {
+  "suites": [
+    {
+      "name": "portal",
+      // A staged file under any of these runs the suite; --all-files runs every suite.
+      "paths": ["apps/portal/", "packages/"],
+      "dir": "apps/portal",
+      "command": "bunx",
+      "args": ["playwright", "test", "--project=chromium"],
+      "env": { "CI": "true" },
+      "timeoutSeconds": 900 // default 900
+    },
+    {
+      "name": "mobile",
+      "paths": ["apps/mobile/", "packages/"],
+      "dir": "apps/mobile",
+      "command": "bun",
+      "args": ["e2e"],
+      // Only where an iOS simulator exists; skipped elsewhere (e.g. Linux CI).
+      "os": ["darwin"],
+      "timeoutSeconds": 1800
+    }
+  ],
+  "lockFile": "~/.local/state/claude-hooks/e2e.lock", // default
+  "lockWaitSeconds": 1800 // default 1800
+}
+```
+
+- **One at a time.** Suites usually bind fixed ports (a dev server, a local
+  database), so every suite on the machine, in every repo and worktree, takes
+  the same lock first and waits for it, up to `lockWaitSeconds`. Two commits
+  in the commit queue's two slots therefore run their suites in turn.
+- **OS.** A suite with `os` runs only on those `runtime.GOOS` values and is
+  skipped silently elsewhere, so a simulator suite can share a config with
+  Linux CI.
+- **Timeout.** Past `timeoutSeconds` the suite's whole process group is
+  killed, so servers it started do not outlive it.
+- **Reports.** `<reportDir>/e2e/<suite>/fullreport.txt`, plus `findings.txt`
+  when the suite fails.
+- **CI.** Run it as its own job with `--check e2e`, and add `e2e` to the
+  `--skip` list of the job that runs everything else.
 
 ## Parallel Execution
 
