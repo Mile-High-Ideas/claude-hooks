@@ -29,6 +29,7 @@ type Config struct {
 	GoMissingTestsCheck           GoMissingTestsCheckConfig     `json:"goMissingTestsCheckConfig"`
 	GoTests                       GoTestsConfig                 `json:"goTests"`
 	NativeBuild                   NativeBuildConfig             `json:"nativeBuild"`
+	E2E                           E2EConfig                     `json:"e2eConfig"`
 	Convex                        ConvexConfig                  `json:"convex"`
 	Build                         BuildConfig                   `json:"build"`
 	BundleCheck                   BundleCheckConfig             `json:"bundleCheckConfig"`
@@ -250,13 +251,16 @@ type Features struct {
 	// SrpNative runs structural SRP checks (file/type/function length, one type
 	// per file) on staged Swift and Kotlin files. Configured via srpNativeConfig.
 	// Hard-error policy: every violation blocks; scoping is staged-files only.
-	SrpNative               bool `json:"srpNative"`
-	TestFiles               bool `json:"testFiles"`
-	MockCheck               bool `json:"mockCheck"`
-	VitestAssertions        bool `json:"vitestAssertions"`
-	TestCoverage            bool `json:"testCoverage"`
-	TestQuality             bool `json:"testQuality"`
-	NativeBuild             bool `json:"nativeBuild"`
+	SrpNative        bool `json:"srpNative"`
+	TestFiles        bool `json:"testFiles"`
+	MockCheck        bool `json:"mockCheck"`
+	VitestAssertions bool `json:"vitestAssertions"`
+	TestCoverage     bool `json:"testCoverage"`
+	TestQuality      bool `json:"testQuality"`
+	NativeBuild      bool `json:"nativeBuild"`
+	// E2E runs end-to-end suites whose paths changed, one at a time across
+	// the machine, each with a timeout. Configured via e2eConfig.
+	E2E                     bool `json:"e2e"`
 	DataLayerCheck          bool `json:"dataLayerCheck"`
 	MaestroValidation       bool `json:"maestroValidation"`
 	StubTestCheck           bool `json:"stubTestCheck"`

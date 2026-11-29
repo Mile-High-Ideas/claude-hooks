@@ -11,8 +11,12 @@ import (
 // acquireLock tries to get an exclusive file lock keyed to the current repo.
 // Returns the lock file on success, or an error if another instance holds the lock.
 func acquireLock() (*os.File, error) {
-	lockPath := getLockPath()
+	return tryLockFile(getLockPath())
+}
 
+// tryLockFile takes an exclusive lock on path without waiting. Returns the
+// lock file on success, or an error if another process holds the lock.
+func tryLockFile(lockPath string) (*os.File, error) {
 	f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("open lock file: %w", err)
