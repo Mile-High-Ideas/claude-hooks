@@ -1,0 +1,1 @@
+fix: e2e suite paths can name single files (a root package.json or lockfile), not only directories

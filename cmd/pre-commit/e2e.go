@@ -30,8 +30,9 @@ type E2EConfig struct {
 type E2ESuite struct {
 	// Name labels the suite in output and names its report folder.
 	Name string `json:"name"`
-	// Paths are repo-relative prefixes; a staged file under any of them runs
-	// the suite. Every suite runs under --all-files.
+	// Paths are repo-relative directories or files; a staged file under one of
+	// the directories, or equal to one of the files (a root package.json or
+	// lockfile, say), runs the suite. Every suite runs under --all-files.
 	Paths []string `json:"paths"`
 	// Dir is the working directory for Command, relative to the repo root.
 	Dir string `json:"dir"`
@@ -65,14 +66,24 @@ func e2eSuitesToRun(files []string, suites []E2ESuite, all bool, goos string) []
 			selected = append(selected, suite)
 			continue
 		}
-		for _, path := range suite.Paths {
-			if hasMatchingFiles(files, path, nil) {
-				selected = append(selected, suite)
-				break
-			}
+		if slices.ContainsFunc(files, func(file string) bool { return e2ePathsMatch(suite.Paths, file) }) {
+			selected = append(selected, suite)
 		}
 	}
 	return selected
+}
+
+// e2ePathsMatch reports whether file is one of paths or lies under one of
+// them. "apps/portal" and "apps/portal/" both mean the directory, and never
+// match "apps/portal-docs/...".
+func e2ePathsMatch(paths []string, file string) bool {
+	for _, path := range paths {
+		dir := strings.TrimSuffix(path, "/")
+		if file == dir || strings.HasPrefix(file, dir+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // checkE2E runs each affected suite in turn, holding the machine-wide e2e lock
