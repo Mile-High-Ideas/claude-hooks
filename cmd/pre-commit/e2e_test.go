@@ -11,7 +11,7 @@ import (
 )
 
 func TestE2ESuitesToRun(t *testing.T) {
-	portal := E2ESuite{Name: "portal", Paths: []string{"apps/portal", "packages/"}}
+	portal := E2ESuite{Name: "portal", Paths: []string{"apps/portal", "packages/", "package.json", "bun.lockb"}}
 	mobile := E2ESuite{Name: "mobile", Paths: []string{"apps/mobile"}, OS: []string{"darwin"}}
 	suites := []E2ESuite{portal, mobile}
 
@@ -29,6 +29,9 @@ func TestE2ESuitesToRun(t *testing.T) {
 		{"a darwin-only suite on linux", []string{"apps/mobile/a.ts", "apps/portal/b.ts"}, false, "linux", []string{"portal"}},
 		{"a prefix of a path is not under it", []string{"apps/portal-docs/readme.md"}, false, "darwin", nil},
 		{"unrelated files", []string{"README.md", "scripts/x.sh"}, false, "darwin", nil},
+		{"a root file listed by name", []string{"bun.lockb"}, false, "darwin", []string{"portal"}},
+		{"the root package.json", []string{"package.json"}, false, "darwin", []string{"portal"}},
+		{"a nested package.json is not the root one", []string{"tools/x/package.json"}, false, "darwin", nil},
 		{"--all-files runs every suite", nil, true, "darwin", []string{"portal", "mobile"}},
 		{"--all-files still honours os", nil, true, "linux", []string{"portal"}},
 	}

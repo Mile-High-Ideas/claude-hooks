@@ -839,8 +839,9 @@ in `e2eConfig`:
   "suites": [
     {
       "name": "portal",
-      // A staged file under any of these runs the suite; --all-files runs every suite.
-      "paths": ["apps/portal/", "packages/"],
+      // Directories, or files by exact path: a staged file under or equal to one
+      // runs the suite; --all-files runs every suite.
+      "paths": ["apps/portal/", "packages/", "package.json", "bun.lockb"],
       "dir": "apps/portal",
       "command": "bunx",
       "args": ["playwright", "test", "--project=chromium"],
