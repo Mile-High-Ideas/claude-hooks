@@ -885,6 +885,11 @@ in `e2eConfig`:
   killed, so servers it started do not outlive it.
 - **Reports.** `<reportDir>/e2e/<suite>/fullreport.txt`, plus `findings.txt`
   when the suite fails.
+- **Steps.** Each suite gets its own start and status line, named
+  `End-to-end tests <suite>`, so the commit-queue dashboard shows `web` and
+  `android` as separate lines (and bars, and p95s) under `End-to-end tests`,
+  as it shows `Tests web` under `Tests`. A suite's line starts once it holds
+  the lock or a slot, so its time is its run, not its wait.
 - **CI.** Run it as its own job with `--check e2e`, and add `e2e` to the
   `--skip` list of the job that runs everything else.
 

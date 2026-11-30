@@ -3,8 +3,11 @@
 package main
 
 import (
+	"bytes"
+	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -81,12 +84,12 @@ func TestRunWithTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 
 func TestWaitForE2ELockWaitsForTheHolder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "locks", "e2e.lock")
-	held, _, err := waitForE2ELock([]string{path}, time.Second)
+	held, _, err := waitForE2ELock(io.Discard, []string{path}, time.Second)
 	if err != nil {
 		t.Fatalf("first lock: %v", err)
 	}
 
-	if _, _, err := waitForE2ELock([]string{path}, 100*time.Millisecond); err == nil {
+	if _, _, err := waitForE2ELock(io.Discard, []string{path}, 100*time.Millisecond); err == nil {
 		t.Fatal("took a lock another run holds")
 	}
 
@@ -94,7 +97,7 @@ func TestWaitForE2ELockWaitsForTheHolder(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		_ = held.Close()
 	}()
-	second, _, err := waitForE2ELock([]string{path}, 10*time.Second)
+	second, _, err := waitForE2ELock(io.Discard, []string{path}, 10*time.Second)
 	if err != nil {
 		t.Fatalf("did not get the lock once it was released: %v", err)
 	}
@@ -124,20 +127,20 @@ func TestWaitForE2ELockTakesTheNextFreeSlot(t *testing.T) {
 	dir := t.TempDir()
 	paths := e2eLockPaths(E2EConfig{LockFile: filepath.Join(dir, "e2e.lock"), Slots: 2})
 
-	first, firstIndex, err := waitForE2ELock(paths, time.Second)
+	first, firstIndex, err := waitForE2ELock(io.Discard, paths, time.Second)
 	if err != nil || firstIndex != 0 {
 		t.Fatalf("first slot: index %d, %v", firstIndex, err)
 	}
-	second, secondIndex, err := waitForE2ELock(paths, time.Second)
+	second, secondIndex, err := waitForE2ELock(io.Discard, paths, time.Second)
 	if err != nil || secondIndex != 1 {
 		t.Fatalf("second slot: index %d, %v", secondIndex, err)
 	}
-	if _, _, err := waitForE2ELock(paths, 100*time.Millisecond); err == nil {
+	if _, _, err := waitForE2ELock(io.Discard, paths, 100*time.Millisecond); err == nil {
 		t.Fatal("took a slot while both were held")
 	}
 
 	_ = first.Close()
-	again, againIndex, err := waitForE2ELock(paths, time.Second)
+	again, againIndex, err := waitForE2ELock(io.Discard, paths, time.Second)
 	if err != nil || againIndex != 0 {
 		t.Fatalf("freed slot: index %d, %v", againIndex, err)
 	}
@@ -160,7 +163,7 @@ func TestRunE2ESuiteSetsTheSlot(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			output, err := runE2ESuite(suite, E2EConfig{LockFile: lockFile, Slots: tt.slots})
+			output, err := runE2ESuite(io.Discard, suite, E2EConfig{LockFile: lockFile, Slots: tt.slots})
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -186,7 +189,7 @@ func TestCheckE2EReportsEachSuite(t *testing.T) {
 		},
 	}
 
-	err := checkE2E([]string{"apps/portal/a.ts", "apps/mobile/b.ts"}, false, config)
+	err := checkE2E(&bytes.Buffer{}, []string{"apps/portal/a.ts", "apps/mobile/b.ts"}, false, config)
 
 	if err == nil || !strings.Contains(err.Error(), "Mobile App") || strings.Contains(err.Error(), "Portal") {
 		t.Fatalf("expected only the mobile suite to fail, got %v", err)
@@ -206,7 +209,33 @@ func TestCheckE2EReportsEachSuite(t *testing.T) {
 
 func TestCheckE2EWithNothingAffected(t *testing.T) {
 	config := E2EConfig{Suites: []E2ESuite{{Name: "portal", Paths: []string{"apps/portal"}, Command: "false"}}}
-	if err := checkE2E([]string{"README.md"}, false, config); err != nil {
+	if err := checkE2E(&bytes.Buffer{}, []string{"README.md"}, false, config); err != nil {
 		t.Errorf("expected no run, got %v", err)
+	}
+}
+
+func TestCheckE2EPrintsAStepPerSuite(t *testing.T) {
+	reportDir = t.TempDir()
+	t.Cleanup(func() { reportDir = "" })
+	config := E2EConfig{
+		LockFile: filepath.Join(t.TempDir(), "e2e.lock"),
+		Suites: []E2ESuite{
+			{Name: "web", Paths: []string{"apps/web"}, Command: "true"},
+			{Name: "android", Paths: []string{"apps/mobile"}, Command: "false"},
+		},
+	}
+	var out bytes.Buffer
+
+	_ = checkE2E(&out, []string{"apps/web/a.ts", "apps/mobile/b.ts"}, false, config)
+
+	for _, pattern := range []string{
+		`(?m)^  ▶ \d{2}:\d{2}:\d{2} End-to-end tests web$`,
+		`(?m)^  ✅ End-to-end tests web \(\d{2}:\d{2}:\d{2}, \S+\)$`,
+		`(?m)^  ▶ \d{2}:\d{2}:\d{2} End-to-end tests android$`,
+		`(?m)^  ❌ End-to-end tests android \(\d{2}:\d{2}:\d{2}, \S+\)$`,
+	} {
+		if !regexp.MustCompile(pattern).MatchString(out.String()) {
+			t.Errorf("output does not match %s:\n%s", pattern, out.String())
+		}
 	}
 }

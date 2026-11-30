@@ -594,7 +594,7 @@ func run() error {
 				fmt.Println("  END-TO-END TESTS")
 				fmt.Println("================================")
 			}
-			if err := checkE2E(stagedFiles, allFiles, config.E2E); err != nil {
+			if err := checkE2E(os.Stdout, stagedFiles, allFiles, config.E2E); err != nil {
 				printStatus("End-to-end tests", false, "")
 				return err
 			}
@@ -1172,7 +1172,7 @@ func runSpecificCheck(name string, config *Config, files []string) error {
 	case "nativeBuild":
 		return checkNativeBuild(files, config.NativeBuild)
 	case "e2e":
-		return checkE2E(files, allFiles, config.E2E)
+		return checkE2E(os.Stdout, files, allFiles, config.E2E)
 	case "convexValidation":
 		return checkConvex(config.Convex)
 	case "buildCheck":

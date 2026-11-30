@@ -1,0 +1,1 @@
+feat: each e2e suite gets its own step line, so the queue dashboard shows mobile and web e2e runs separately under End-to-end tests

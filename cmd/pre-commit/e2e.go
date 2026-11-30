@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -93,9 +94,17 @@ func e2ePathsMatch(paths []string, file string) bool {
 	return false
 }
 
+// e2eStepName names a suite's step in the compact log. It starts with the
+// "End-to-end tests" check's name, so the queue dashboard shows each suite as
+// its own line nested under that check, as it does "Tests web" under "Tests".
+func e2eStepName(suite E2ESuite) string {
+	return "End-to-end tests " + suite.Name
+}
+
 // checkE2E runs each affected suite in turn, holding the machine-wide e2e lock
-// for each one, and fails if any suite fails or times out.
-func checkE2E(files []string, all bool, config E2EConfig) error {
+// (or a slot) for each one, and fails if any suite fails or times out. Each
+// suite gets its own start and status line on w.
+func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 	suites := e2eSuitesToRun(files, config.Suites, all, runtime.GOOS)
 	if len(suites) == 0 {
 		return nil
@@ -104,12 +113,13 @@ func checkE2E(files []string, all bool, config E2EConfig) error {
 	var failures []string
 	for _, suite := range suites {
 		if !compactMode() {
-			fmt.Printf("   Running %s end-to-end tests...\n", suite.Name)
+			_, _ = fmt.Fprintf(w, "   Running %s end-to-end tests...\n", suite.Name)
 		}
-		output, err := runE2ESuite(suite, config)
+		output, err := runE2ESuite(w, suite, config)
 		if !compactMode() {
-			fmt.Print(output)
+			_, _ = fmt.Fprint(w, output)
 		}
+		printStatusTo(w, e2eStepName(suite), err == nil, "")
 		report := output
 		if err != nil {
 			report = fmt.Sprintf("%s\n\n%v", output, err)
@@ -128,15 +138,17 @@ func checkE2E(files []string, all bool, config E2EConfig) error {
 // E2ESlotEnv names the variable that tells a suite which slot it holds.
 const E2ESlotEnv = "E2E_SLOT"
 
-// runE2ESuite waits for the e2e lock (or a free slot), then runs the suite
-// with its timeout.
-func runE2ESuite(suite E2ESuite, config E2EConfig) (string, error) {
+// runE2ESuite waits for the e2e lock (or a free slot), then prints the
+// suite's start line and runs it with its timeout. The start comes after the
+// wait so the suite's time on the dashboard is its run, not its queue.
+func runE2ESuite(w io.Writer, suite E2ESuite, config E2EConfig) (string, error) {
 	paths := e2eLockPaths(config)
-	lock, index, err := waitForE2ELock(paths, e2eLockWait(config))
+	lock, index, err := waitForE2ELock(w, paths, e2eLockWait(config))
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = lock.Close() }()
+	printStartTo(w, e2eStepName(suite))
 
 	env := suite.Env
 	if config.Slots > 0 {
@@ -199,7 +211,7 @@ func runWithTimeout(dir string, env map[string]string, timeout time.Duration, na
 // out, and returns it with its index. Closing the returned file releases it;
 // the files are never removed, so a waiting process always locks the same
 // files.
-func waitForE2ELock(paths []string, wait time.Duration) (*os.File, int, error) {
+func waitForE2ELock(w io.Writer, paths []string, wait time.Duration) (*os.File, int, error) {
 	if err := os.MkdirAll(filepath.Dir(paths[0]), 0o755); err != nil {
 		return nil, 0, fmt.Errorf("create e2e lock dir: %w", err)
 	}
@@ -215,7 +227,7 @@ func waitForE2ELock(paths []string, wait time.Duration) (*os.File, int, error) {
 			return nil, 0, fmt.Errorf("other end-to-end runs held %s for over %s", strings.Join(paths, ", "), wait)
 		}
 		if !announced && !compactMode() {
-			fmt.Println("   Waiting for another end-to-end run to finish...")
+			_, _ = fmt.Fprintln(w, "   Waiting for another end-to-end run to finish...")
 			announced = true
 		}
 		time.Sleep(2 * time.Second)
