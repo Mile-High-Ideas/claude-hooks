@@ -60,7 +60,19 @@ type Ticket struct {
 	Name     string `json:"name"`
 	Repo     string `json:"repo"`
 	PID      int    `json:"pid"`
-	QueuedAt int64  `json:"queuedAt"` // unix nanoseconds
+	QueuedAt int64  `json:"queuedAt"` // unix nanoseconds; the serving order
+	// EnqueuedAt is when the ticket really joined, set once a reorder moves
+	// QueuedAt away from it. Zero means QueuedAt is still the arrival.
+	EnqueuedAt int64 `json:"enqueuedAt,omitempty"`
+}
+
+// Arrived is when the ticket joined the line, in unix nanoseconds, whatever
+// a reorder did to its place.
+func (t Ticket) Arrived() int64 {
+	if t.EnqueuedAt != 0 {
+		return t.EnqueuedAt
+	}
+	return t.QueuedAt
 }
 
 // Slot is a held place in the queue.

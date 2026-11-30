@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -96,7 +97,7 @@ func writeStatusText(out io.Writer, dir string, snap commitqueue.Snapshot, now t
 		say(out, "  slot-%d  %-28s %-24s %s\n", s.Number, s.Name, commitqueue.RepoLabel(s.Repo), roundDur(now.Sub(time.Unix(0, s.StartedAt))))
 	}
 	for i, t := range snap.Waiting {
-		say(out, "  #%-5d %-28s %-24s waiting %s\n", i+1, t.Name, commitqueue.RepoLabel(t.Repo), roundDur(now.Sub(time.Unix(0, t.QueuedAt))))
+		say(out, "  #%-5d %-28s %-24s waiting %s\n", i+1, t.Name, commitqueue.RepoLabel(t.Repo), roundDur(now.Sub(time.Unix(0, t.Arrived()))))
 	}
 }
 
@@ -105,4 +106,25 @@ func roundDur(d time.Duration) time.Duration {
 		return 0
 	}
 	return d.Round(time.Second)
+}
+
+// moveWaiter puts this repo's waiter name at position (1 is next) and prints
+// the line as it now stands.
+func moveWaiter(name, position string, out, errOut io.Writer) int {
+	at, err := strconv.Atoi(position)
+	if err != nil || at < 1 {
+		say(errOut, "position must be a whole number from 1, got %q\n", position)
+		return 2
+	}
+	q, _, repo, err := openQueue(".", 0)
+	if err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	if err := q.Move(name, repo.CommonDir, at); err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	say(out, "[commit-queue] moved %s to #%d\n", name, at)
+	return printStatus(false, out)
 }

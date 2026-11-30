@@ -124,7 +124,7 @@ func (q *Queue) tryGrant(t Ticket, c Caller) (*Slot, int, []Reclaimed, error) {
 			Name:      c.Name,
 			Repo:      c.Repo,
 			PID:       c.slotPID(),
-			QueuedAt:  t.QueuedAt,
+			QueuedAt:  t.Arrived(),
 			StartedAt: q.now().UnixNano(),
 		}
 		if err := writeNewJSON(q.slotPath(slot.Number), slot); err != nil {

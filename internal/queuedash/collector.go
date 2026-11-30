@@ -262,7 +262,7 @@ func queueTickets(snap commitqueue.Snapshot) []QueueTicket {
 			Name:     t.Name,
 			RepoKey:  commitqueue.RepoKey(t.Repo),
 			Repo:     commitqueue.RepoLabel(t.Repo),
-			QueuedAt: t.QueuedAt / int64(time.Millisecond),
+			QueuedAt: t.Arrived() / int64(time.Millisecond),
 		})
 	}
 	return out

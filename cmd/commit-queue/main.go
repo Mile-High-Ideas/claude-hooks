@@ -1,9 +1,12 @@
 // Command commit-queue limits how many pre-commit suites run on a machine
-// at once and serves waiting commits strictly first come, first served.
+// at once and serves waiting commits first come, first served, unless
+// someone reorders the line (move, bump, or the dashboard).
 //
 //	commit-queue run <name> <worktree> <git commit args...>
 //	commit-queue acquire <name> [--pid <owner>]
 //	commit-queue release <name>
+//	commit-queue move <name> <position>
+//	commit-queue bump <name>
 //	commit-queue status [--json]
 //	commit-queue wait [--all] [--poll <duration>]
 //	commit-queue dashboard [--port 4180] [--window 50] [--once]
@@ -33,6 +36,8 @@ const usage = `usage:
   commit-queue run <name> <worktree> <git commit args...>
   commit-queue acquire <name> [--pid <owner pid>]
   commit-queue release <name>
+  commit-queue move <name> <position>   reorder the line; 1 is next
+  commit-queue bump <name>              move to the front of the line
   commit-queue status [--json]
   commit-queue wait [--all] [--poll <duration>]
   commit-queue dashboard [--host 127.0.0.1] [--port 4180] [--window 50] [--once]
@@ -76,6 +81,18 @@ func dispatch(args []string, out, errOut io.Writer) int {
 			return 2
 		}
 		return releaseSlot(cmdArgs[0], out)
+	case "move":
+		if len(cmdArgs) != 2 {
+			say(errOut, "%s", usage)
+			return 2
+		}
+		return moveWaiter(cmdArgs[0], cmdArgs[1], out, errOut)
+	case "bump":
+		if len(cmdArgs) != 1 {
+			say(errOut, "%s", usage)
+			return 2
+		}
+		return moveWaiter(cmdArgs[0], "1", out, errOut)
 	case "status":
 		fs := flag.NewFlagSet("status", flag.ContinueOnError)
 		fs.SetOutput(errOut)
