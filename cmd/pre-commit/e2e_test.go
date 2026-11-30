@@ -239,3 +239,34 @@ func TestCheckE2EPrintsAStepPerSuite(t *testing.T) {
 		}
 	}
 }
+
+func TestOnlyNamedSuites(t *testing.T) {
+	suites := []E2ESuite{{Name: "portal"}, {Name: "mobile"}, {Name: "mobile-android"}}
+	tests := []struct {
+		name    string
+		flag    string
+		want    string
+		wantErr bool
+	}{
+		{"no flag runs every suite", "", "portal,mobile,mobile-android", false},
+		{"one suite", "mobile", "mobile", false},
+		{"several, in config order", "mobile-android, portal", "portal,mobile-android", false},
+		{"an unknown name is an error", "mobile,ios", "", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := withNamedSuites(E2EConfig{Suites: suites}, tt.flag)
+			got, err := onlyNamedSuites(config.Suites, config.Only)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			var names []string
+			for _, s := range got {
+				names = append(names, s.Name)
+			}
+			if strings.Join(names, ",") != tt.want {
+				t.Errorf("got %v, want %s", names, tt.want)
+			}
+		})
+	}
+}

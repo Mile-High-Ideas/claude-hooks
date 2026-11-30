@@ -907,6 +907,10 @@ in `e2eConfig`:
   the lock or a slot, so its time is its run, not its wait.
 - **CI.** Run it as its own job with `--check e2e`, and add `e2e` to the
   `--skip` list of the job that runs everything else.
+- **One suite.** `--check e2e --e2e-suites mobile` (comma-separated names)
+  runs only those suites, through the same lock, slots and pass cache, so a
+  CI job on a self-hosted machine waits for local runs instead of colliding
+  with them on shared ports. An unknown name is an error.
 
 ## Parallel Execution
 

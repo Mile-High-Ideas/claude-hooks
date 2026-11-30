@@ -1,0 +1,1 @@
+feat: pre-commit --e2e-suites runs only the named end-to-end suites

@@ -27,6 +27,7 @@ var (
 	allFiles    bool
 	appFilter   string
 	skipFilter  string
+	e2eSuites   string
 )
 
 func init() {
@@ -39,6 +40,7 @@ func init() {
 	flag.BoolVar(&noLock, "no-lock", false, "Skip exclusive lock (allow concurrent runs)")
 	flag.StringVar(&appFilter, "app", "", "Check only these apps from .pre-commit.json (comma-separated), e.g. --check tests --app web")
 	flag.StringVar(&skipFilter, "skip", "", "Turn off these features (comma-separated .pre-commit.json names) and run the rest")
+	flag.StringVar(&e2eSuites, "e2e-suites", "", "Run only these end-to-end suites (comma-separated e2eConfig names), e.g. --check e2e --e2e-suites mobile")
 	flag.BoolVar(&allFiles, "all-files", false, "Run the full suite over every tracked file instead of the staged ones (no commit: skips branchProtection, changelog, lintStaged, tiersGen, linguiExtract)")
 	flag.BoolVar(&verboseFlag, "verbose", false, "Print full per-app output even when reports are being written. Default: compact status lines when report-dir is set.")
 }
@@ -593,7 +595,7 @@ func run() error {
 				fmt.Println("  END-TO-END TESTS")
 				fmt.Println("================================")
 			}
-			if err := checkE2E(os.Stdout, stagedFiles, allFiles, config.E2E); err != nil {
+			if err := checkE2E(os.Stdout, stagedFiles, allFiles, withNamedSuites(config.E2E, e2eSuites)); err != nil {
 				printStatus("End-to-end tests", false, "")
 				return err
 			}
@@ -1171,7 +1173,7 @@ func runSpecificCheck(name string, config *Config, files []string) error {
 	case "nativeBuild":
 		return checkNativeBuild(files, config.NativeBuild)
 	case "e2e":
-		return checkE2E(os.Stdout, files, allFiles, config.E2E)
+		return checkE2E(os.Stdout, files, allFiles, withNamedSuites(config.E2E, e2eSuites))
 	case "convexValidation":
 		return checkConvex(config.Convex)
 	case "buildCheck":

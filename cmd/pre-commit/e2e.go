@@ -38,6 +38,42 @@ type E2EConfig struct {
 	// are kept next to LockFile, in e2e-passes/, for 30 days. --all-files
 	// runs never use or record them.
 	CachePasses bool `json:"cachePasses"`
+	// Only limits the run to the suites with these names (--e2e-suites);
+	// empty means every suite. Not read from .pre-commit.json.
+	Only []string `json:"-"`
+}
+
+// withNamedSuites returns config limited to the comma-separated suite names
+// in names, or config unchanged when names is empty. checkE2E rejects a name
+// no suite has.
+func withNamedSuites(config E2EConfig, names string) E2EConfig {
+	for _, name := range strings.Split(names, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			config.Only = append(config.Only, name)
+		}
+	}
+	return config
+}
+
+// onlyNamedSuites keeps the suites named in only, in config order, or every
+// suite when only is empty. A name no suite has is an error, so a typo in a
+// workflow fails instead of silently testing nothing.
+func onlyNamedSuites(suites []E2ESuite, only []string) ([]E2ESuite, error) {
+	if len(only) == 0 {
+		return suites, nil
+	}
+	var kept []E2ESuite
+	for _, name := range only {
+		if !slices.ContainsFunc(suites, func(s E2ESuite) bool { return s.Name == name }) {
+			return nil, fmt.Errorf("no e2e suite named %q in e2eConfig.suites", name)
+		}
+	}
+	for _, suite := range suites {
+		if slices.Contains(only, suite.Name) {
+			kept = append(kept, suite)
+		}
+	}
+	return kept, nil
 }
 
 // E2ESuite is one end-to-end suite and the files that trigger it.
@@ -123,7 +159,11 @@ type e2eRun struct {
 // (or a slot) for each one, and fails if any suite fails or times out. Each
 // suite gets its own start and status line on w.
 func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
-	suites := e2eSuitesToRun(files, config.Suites, all, runtime.GOOS)
+	named, err := onlyNamedSuites(config.Suites, config.Only)
+	if err != nil {
+		return err
+	}
+	suites := e2eSuitesToRun(files, named, all, runtime.GOOS)
 	if len(suites) == 0 {
 		return nil
 	}
