@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -38,6 +39,12 @@ type E2EConfig struct {
 	// are kept next to LockFile, in e2e-passes/, for 30 days. --all-files
 	// runs never use or record them.
 	CachePasses bool `json:"cachePasses"`
+	// Parallel starts every affected suite at once instead of one after
+	// another. Each suite still takes its own slot, so it needs Slots of at
+	// least the number of suites to actually overlap; with fewer, the extra
+	// suites wait for a slot out of the shared LockWaitSeconds budget.
+	// Failures are reported in config order. Default: false.
+	Parallel bool `json:"parallel,omitempty"`
 	// Only limits the run to the suites with these names (--e2e-suites);
 	// empty means every suite. Not read from .pre-commit.json.
 	Only []string `json:"-"`
@@ -155,9 +162,9 @@ type e2eRun struct {
 	passTree string
 }
 
-// checkE2E runs each affected suite in turn, holding the machine-wide e2e lock
-// (or a slot) for each one, and fails if any suite fails or times out. Each
-// suite gets its own start and status line on w.
+// checkE2E runs each affected suite, in turn or with Parallel all at once,
+// holding the machine-wide e2e lock (or a slot) for each one, and fails if any
+// suite fails or times out. Each suite gets its own start and status line on w.
 func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 	named, err := onlyNamedSuites(config.Suites, config.Only)
 	if err != nil {
@@ -173,18 +180,64 @@ func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 	}
 	defer cleanup()
 
-	var failures []string
-	for _, suite := range suites {
-		if err := runOrSkipSuite(w, suite, config, run); err != nil {
-			failures = append(failures, fmt.Sprintf("%s: %v", suite.Name, err))
-		}
+	var errs []error
+	if config.Parallel {
+		errs = runSuitesParallel(w, suites, config, run)
+	} else {
+		errs = runSuitesSequential(w, suites, config, run)
 	}
 
+	var failures []string
+	for index, err := range errs {
+		if err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", suites[index].Name, err))
+		}
+	}
 	if len(failures) > 0 {
 		printReportHint("e2e/")
 		return fmt.Errorf("end-to-end tests failed:\n  %s", strings.Join(failures, "\n  "))
 	}
 	return nil
+}
+
+// runSuitesSequential runs each suite after the previous one ends and
+// returns their errors in suites order.
+func runSuitesSequential(w io.Writer, suites []E2ESuite, config E2EConfig, run e2eRun) []error {
+	errs := make([]error, len(suites))
+	for index, suite := range suites {
+		errs[index] = runOrSkipSuite(w, suite, config, run)
+	}
+	return errs
+}
+
+// runSuitesParallel starts every suite at once and returns their errors in
+// suites order once all of them have finished. Writes to w are serialized so
+// lines from different suites never interleave mid-line.
+func runSuitesParallel(w io.Writer, suites []E2ESuite, config E2EConfig, run e2eRun) []error {
+	shared := &lockedWriter{w: w}
+	errs := make([]error, len(suites))
+	var wg sync.WaitGroup
+	for index, suite := range suites {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[index] = runOrSkipSuite(shared, suite, config, run)
+		}()
+	}
+	wg.Wait()
+	return errs
+}
+
+// lockedWriter serializes writes to w across goroutines.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // newE2ERun starts the check's lock deadline, writes the changed-file list
