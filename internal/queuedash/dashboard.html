@@ -151,7 +151,7 @@
       }
       .steps {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
         gap: 4px 12px;
       }
       .step {
@@ -337,6 +337,26 @@
         clip: rect(0 0 0 0);
         white-space: nowrap;
       }
+      button.step-report {
+        font: inherit;
+        font-size: 11px;
+        line-height: 1.2;
+        color: var(--accent);
+        background: none;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        padding: 1px 5px;
+        cursor: pointer;
+        white-space: nowrap;
+        justify-self: end;
+      }
+      button.step-report.finding {
+        color: var(--fail);
+        border-color: var(--fail);
+      }
+      button.step-report:hover {
+        border-color: var(--accent);
+      }
       button.skip-step {
         font: inherit;
         font-size: 11px;
@@ -492,7 +512,7 @@
       }
       .tl-row {
         display: grid;
-        grid-template-columns: minmax(110px, 190px) 1fr 64px;
+        grid-template-columns: minmax(110px, 190px) 1fr 64px 52px;
         gap: 8px;
         align-items: center;
         font-size: 12.5px;
@@ -903,7 +923,7 @@
               s.endedAt === null ? stop - s.startedAt : s.durationMs;
             return `<div class="tl-row"><span class="tl-name" title="${esc(s.name)}">${esc(s.name)}</span>
       <div class="tl-track"><span class="${esc(cls)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%"></span></div>
-      <span class="num">${dur(shown)}</span></div>`;
+      <span class="num">${dur(shown)}</span>${stepReportButton(run, s.name) || '<span></span>'}</div>`;
           })
           .join('');
         return `<div class="timeline">${rows}
@@ -940,7 +960,7 @@
           ) => `<div class="step ${esc(s.result)}" title="${esc(s.note ?? '')}">
       <i class="dot ${esc(s.result)}"></i><span class="label">${esc(s.name)}</span>
       ${s.result === 'running' ? skipControl(run, s.name) : ''}
-      <span class="time">${esc(stepTime(s))}</span></div>`,
+      <span class="time">${esc(stepTime(s))}</span>${stepReportButton(run, s.name)}</div>`,
         );
         const pending = run.pending.map(
           (p) => `<div class="step pending">
@@ -960,6 +980,7 @@
       }
 
       function runningCard(run, state, label) {
+        ensureListing(run, true);
         const done = run.steps.filter(
           (s) => !s.derived && s.result !== 'running',
         ).length;
@@ -1312,6 +1333,7 @@
           .map((r, i) => {
             const open = expanded.has(r.id);
             const detailId = `timeline-${i}`;
+            if (open) ensureListing(r, false);
             const detail = open
               ? `<tr id="${detailId}"><td class="detail" colspan="10">${r.subject ? esc(r.subject) : ''}
           ${r.sha ? `<span class="mono muted"> ${esc(r.sha)}</span>` : ''}${reportChips(r)}${timeline(r, null)}</td></tr>`
@@ -1572,11 +1594,7 @@
         if (!button) return;
         const id = button.dataset.id;
         if (expanded.has(id)) expanded.delete(id);
-        else {
-          expanded.add(id);
-          const run = latest?.recent.find((r) => r.id === id);
-          if (run?.reportDir) loadListing(id).then(() => latest && renderRecent(latest));
-        }
+        else expanded.add(id);
         if (latest) renderRecent(latest);
       });
 
@@ -1610,6 +1628,79 @@
           )
           .join('');
         return `<div class="report-chips"><span class="muted">${found.length ? 'Findings:' : 'No check wrote findings.'}</span>${chips}</div>`;
+      }
+
+
+      // Report folders by step name, where the folder is not the step name
+      // lowercased and hyphenated. A step "<name> <app>" (Lint portal,
+      // End-to-end tests mobile) reads <folder>/<app>.
+      const STEP_FOLDERS = {
+        'End-to-end tests': 'e2e',
+        'SRP compliance': 'srp',
+        'Next image refs': 'next-image',
+        'Next link check': 'next-link',
+      };
+      const LISTING_REFRESH_MS = 5000;
+      const listingAt = new Map();
+      const listingBusy = new Set();
+
+      function slug(name) {
+        return name.trim().toLowerCase().replace(/\s+/g, '-');
+      }
+
+      // The report folders a step's name could map to, most specific first.
+      function stepFolders(name) {
+        const out = [];
+        for (const [step, folder] of Object.entries(STEP_FOLDERS)) {
+          if (name === step) out.push(folder);
+          else if (name.startsWith(`${step} `)) out.push(`${folder}/${slug(name.slice(step.length + 1))}`);
+        }
+        const words = name.trim().split(/\s+/);
+        if (words.length > 1) out.push(`${slug(words.slice(0, -1).join(' '))}/${slug(words.at(-1))}`);
+        out.push(slug(name));
+        return out;
+      }
+
+      // The listing group a step's report lives in, or under (a group step
+      // such as "Lint" covers lint/portal and lint/mobile).
+      function stepReportGroup(run, name) {
+        const listing = listings.get(run.id);
+        if (!listing?.exists) return null;
+        for (const folder of stepFolders(name)) {
+          const groups = listing.groups.filter(
+            (g) => g.name === folder || g.name.startsWith(`${folder}/`),
+          );
+          if (groups.length) return { folder, findings: groups.some((g) => g.findings) };
+        }
+        return null;
+      }
+
+      function stepReportButton(run, name) {
+        if (!run.reportDir) return '';
+        const group = stepReportGroup(run, name);
+        if (!group) return '';
+        return `<button type="button" class="reports step-report${group.findings ? ' finding' : ''}"
+          data-id="${esc(run.id)}" data-name="${esc(run.name)}" data-path="${esc(group.folder)}"
+          title="${esc(name)}: ${group.findings ? 'findings and ' : ''}full report"
+          aria-label="Report for ${esc(name)} in ${esc(run.name)}">report</button>`;
+      }
+
+      // Fetches a run's listing once, or every few seconds while it runs,
+      // and redraws when it arrives.
+      function ensureListing(run, live) {
+        if (!run.reportDir || listingBusy.has(run.id)) return;
+        const at = listingAt.get(run.id);
+        if (at !== undefined && (!live || Date.now() - at < LISTING_REFRESH_MS)) return;
+        listingBusy.add(run.id);
+        listingAt.set(run.id, Date.now());
+        loadListing(run.id)
+          .catch(() => {})
+          .finally(() => {
+            listingBusy.delete(run.id);
+            if (!latest) return;
+            renderRecent(latest);
+            if (!draggingId) renderRunning(latest);
+          });
       }
 
       async function loadListing(id) {
@@ -1667,7 +1758,14 @@
         }
         const files = allFiles(listing);
         if (!files.some((f) => f.path === viewer.path)) {
-          const first = listing.groups.find((g) => g.findings) ?? listing.groups[0];
+          // A step's button names its folder: open that check's findings,
+          // or its full report.
+          const folder = viewer.path;
+          const inFolder = folder
+            ? listing.groups.filter((g) => g.name === folder || g.name.startsWith(`${folder}/`))
+            : [];
+          const pool = inFolder.length ? inFolder : listing.groups;
+          const first = pool.find((g) => g.findings) ?? pool[0];
           viewer.path = first?.files[0]?.path ?? null;
         }
         renderNav();
