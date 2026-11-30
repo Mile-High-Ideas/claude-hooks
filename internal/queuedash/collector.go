@@ -259,6 +259,7 @@ func queueTickets(snap commitqueue.Snapshot) []QueueTicket {
 	out := make([]QueueTicket, 0, len(snap.Waiting))
 	for _, t := range snap.Waiting {
 		out = append(out, QueueTicket{
+			ID:       t.ID,
 			Name:     t.Name,
 			RepoKey:  commitqueue.RepoKey(t.Repo),
 			Repo:     commitqueue.RepoLabel(t.Repo),

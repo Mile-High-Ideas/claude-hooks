@@ -301,6 +301,58 @@
         color: var(--muted);
         cursor: default;
       }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      button.nudge {
+        font: inherit;
+        font-size: 12px;
+        line-height: 1;
+        color: var(--text);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 2px 6px;
+        cursor: pointer;
+      }
+      button.nudge:hover:not(:disabled) {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      button.nudge:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      button.nudge:disabled {
+        color: var(--idle);
+        cursor: default;
+      }
+      td.move {
+        white-space: nowrap;
+        text-align: right;
+      }
+      tr.waiter {
+        cursor: grab;
+      }
+      tr.waiter .grip {
+        color: var(--idle);
+        margin-right: 4px;
+        letter-spacing: -2px;
+      }
+      tr.waiter.dragging {
+        opacity: 0.4;
+      }
+      tr.drop-before td {
+        box-shadow: inset 0 2px 0 var(--accent);
+      }
+      tr.drop-after td {
+        box-shadow: inset 0 -2px 0 var(--accent);
+      }
       .table-wrap {
         overflow-x: auto;
       }
@@ -757,30 +809,85 @@
         }
       }
 
+      // The waiter being dragged, so a poll mid-drag leaves the rows alone.
+      let draggingId = null;
+      let reorderError = '';
+
       function renderWaiting(state) {
         $('waiting-count').textContent = state.waiting.length
           ? `${state.waiting.length} queued`
           : '';
+        if (draggingId) return;
         if (state.waiting.length === 0) {
           $('waiting').innerHTML =
             '<div class="empty">No one is waiting.</div>';
           return;
         }
+        const last = state.waiting.length - 1;
         const rows = state.waiting
           .map(
-            (w) => `<tr>
-    <td class="num">${w.position}</td><td>${esc(w.name)}</td>
+            (w, i) => `<tr class="waiter" draggable="true" data-id="${esc(w.id)}">
+    <td class="num"><span class="grip" aria-hidden="true">⋮⋮</span>${w.position}</td><td>${esc(w.name)}</td>
     <td class="hide-sm">${esc(w.repo)}</td>
     <td class="mono hide-sm">${esc(w.branch ?? '')}</td>
     <td class="hide-sm">${esc(w.subject ?? '')}</td>
-    <td class="num">${clock(w.queuedAt)}</td><td class="num">${dur(w.waitMs)}</td></tr>`,
+    <td class="num">${clock(w.queuedAt)}</td><td class="num">${dur(w.waitMs)}</td>
+    <td class="move">
+      <button type="button" class="nudge" data-id="${esc(w.id)}" data-step="-1"
+        aria-label="Move ${esc(w.name)} up" ${i === 0 ? 'disabled' : ''}>↑</button>
+      <button type="button" class="nudge" data-id="${esc(w.id)}" data-step="1"
+        aria-label="Move ${esc(w.name)} down" ${i === last ? 'disabled' : ''}>↓</button>
+    </td></tr>`,
           )
           .join('');
         $('waiting').innerHTML = `<div class="table-wrap"><table>
     <thead><tr><th class="num">#</th><th>Name</th><th class="hide-sm">Repo</th><th class="hide-sm">Branch</th>
-    <th class="hide-sm">Subject</th><th class="num">Queued</th><th class="num">Waiting</th></tr></thead>
+    <th class="hide-sm">Subject</th><th class="num">Queued</th><th class="num">Waiting</th><th><span class="sr-only">Order</span></th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="legend">First come, first served: #1 takes the next slot that frees up.</div>`;
+    <div class="legend">#1 takes the next slot that frees up. Drag a row, or use ↑ ↓, to change the order.</div>
+    ${reorderError ? `<p class="error">${esc(reorderError)}</p>` : ''}`;
+      }
+
+      // Shows the new order at once, then asks the server for it. The next
+      // poll shows what the queue really holds either way.
+      async function sendOrder(ids) {
+        reorderError = '';
+        if (latest) {
+          const byId = new Map(latest.waiting.map((w) => [w.id, w]));
+          latest.waiting = ids
+            .filter((id) => byId.has(id))
+            .map((id, i) => ({ ...byId.get(id), position: i + 1 }));
+          renderWaiting(latest);
+        }
+        try {
+          const response = await fetch('/api/waiting/reorder', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ids }),
+          });
+          if (!response.ok) {
+            throw new Error((await response.text()).trim() || `HTTP ${response.status}`);
+          }
+        } catch (error) {
+          reorderError = `Could not reorder the line: ${error.message}`;
+          if (latest) renderWaiting(latest);
+        }
+      }
+
+      function waitingIds() {
+        return latest ? latest.waiting.map((w) => w.id) : [];
+      }
+
+      function clearDropMarks() {
+        for (const row of $('waiting').querySelectorAll('.drop-before, .drop-after')) {
+          row.classList.remove('drop-before', 'drop-after');
+        }
+      }
+
+      // Whether a drop at this pointer lands after the row it is over.
+      function dropsAfter(row, event) {
+        const box = row.getBoundingClientRect();
+        return event.clientY > box.top + box.height / 2;
       }
 
       function exitBadge(code) {
@@ -942,6 +1049,62 @@
         const button = event.target.closest('button.remove');
         if (!button || button.disabled) return;
         removeAbandoned(button.dataset.repoKey, button.dataset.name);
+      });
+
+      $('waiting').addEventListener('click', (event) => {
+        const button = event.target.closest('button.nudge');
+        if (!button || button.disabled) return;
+        const ids = waitingIds();
+        const from = ids.indexOf(button.dataset.id);
+        const to = from + Number(button.dataset.step);
+        if (from < 0 || to < 0 || to >= ids.length) return;
+        [ids[from], ids[to]] = [ids[to], ids[from]];
+        sendOrder(ids);
+      });
+
+      $('waiting').addEventListener('dragstart', (event) => {
+        const row = event.target.closest('tr.waiter');
+        if (!row) return;
+        draggingId = row.dataset.id;
+        row.classList.add('dragging');
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('text/plain', draggingId);
+      });
+
+      $('waiting').addEventListener('dragover', (event) => {
+        const row = event.target.closest('tr.waiter');
+        if (!row || !draggingId) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        clearDropMarks();
+        if (row.dataset.id !== draggingId) {
+          row.classList.add(dropsAfter(row, event) ? 'drop-after' : 'drop-before');
+        }
+      });
+
+      $('waiting').addEventListener('drop', (event) => {
+        const row = event.target.closest('tr.waiter');
+        if (!row || !draggingId) return;
+        event.preventDefault();
+        const moved = draggingId;
+        const after = dropsAfter(row, event);
+        draggingId = null;
+        clearDropMarks();
+        if (row.dataset.id === moved) {
+          if (latest) renderWaiting(latest);
+          return;
+        }
+        const ids = waitingIds().filter((id) => id !== moved);
+        const at = ids.indexOf(row.dataset.id) + (after ? 1 : 0);
+        ids.splice(at, 0, moved);
+        sendOrder(ids);
+      });
+
+      $('waiting').addEventListener('dragend', () => {
+        if (!draggingId) return;
+        draggingId = null;
+        clearDropMarks();
+        if (latest) renderWaiting(latest);
       });
 
       $('recent').addEventListener('click', (event) => {

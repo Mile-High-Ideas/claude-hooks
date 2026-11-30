@@ -22,7 +22,7 @@ type removeRequest struct {
 // listens on loopback, but any page open in the browser can reach it, and
 // a JSON content type forces a CORS preflight this server never approves.
 func (d *Dashboard) handleRemoveAbandoned(w http.ResponseWriter, r *http.Request) {
-	if status, msg := checkRemoveRequest(r); status != 0 {
+	if status, msg := checkActionRequest(r); status != 0 {
 		http.Error(w, msg, status)
 		return
 	}
@@ -40,9 +40,9 @@ func (d *Dashboard) handleRemoveAbandoned(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// checkRemoveRequest returns a status and message for a request that is not
-// a same-origin JSON POST, or 0 when it is one.
-func checkRemoveRequest(r *http.Request) (int, string) {
+// checkActionRequest returns a status and message for a request that is not
+// a same-origin JSON POST, or 0 when it is one. Every action endpoint uses it.
+func checkActionRequest(r *http.Request) (int, string) {
 	if r.Method != http.MethodPost {
 		return http.StatusMethodNotAllowed, "POST only"
 	}

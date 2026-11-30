@@ -170,6 +170,7 @@ func waitingViews(in StateInput) []WaitingView {
 	for i, t := range in.Tickets {
 		view := WaitingView{
 			Position: i + 1,
+			ID:       t.ID,
 			Name:     t.Name,
 			RepoKey:  t.RepoKey,
 			Repo:     t.Repo,

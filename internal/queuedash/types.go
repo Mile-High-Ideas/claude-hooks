@@ -244,6 +244,7 @@ type QueueSlot struct {
 
 // QueueTicket is one waiter, from the queue state, in serving order.
 type QueueTicket struct {
+	ID       string `json:"id"`
 	Name     string `json:"name"`
 	RepoKey  string `json:"repoKey"`
 	Repo     string `json:"repo"`
@@ -252,7 +253,9 @@ type QueueTicket struct {
 
 // WaitingView is one waiter as the page shows it. Position 1 is next.
 type WaitingView struct {
-	Position int     `json:"position"`
+	Position int `json:"position"`
+	// ID is the queue ticket's id, which a reorder names.
+	ID       string  `json:"id"`
 	Name     string  `json:"name"`
 	RepoKey  string  `json:"repoKey"`
 	Repo     string  `json:"repo"`

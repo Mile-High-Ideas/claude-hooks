@@ -84,7 +84,8 @@ func (d *Dashboard) scan() (Scan, error) {
 }
 
 // Handler serves the page at /, its JSON at /api/state?window=N, and
-// POST /api/abandoned/remove, which deletes one abandoned run's log.
+// POST /api/abandoned/remove, which deletes one abandoned run's log, and
+// POST /api/waiting/reorder, which reorders the waiting line.
 func (d *Dashboard) Handler() http.Handler {
 	page := withDefaultWindow(dashboardHTML, d.defaultWindow)
 	mux := http.NewServeMux()
@@ -107,6 +108,7 @@ func (d *Dashboard) Handler() http.Handler {
 		_ = json.NewEncoder(w).Encode(state)
 	})
 	mux.HandleFunc("/api/abandoned/remove", d.handleRemoveAbandoned)
+	mux.HandleFunc("/api/waiting/reorder", d.handleReorderWaiting)
 	return mux
 }
 
