@@ -289,6 +289,15 @@
         padding: 1px 9px;
         cursor: pointer;
       }
+      button.stop {
+        margin-left: auto;
+      }
+      button.stop.confirming,
+      button.stop.confirming:hover:not(:disabled) {
+        background: var(--fail);
+        color: #ffffff;
+        border-color: var(--fail);
+      }
       button.remove:hover:not(:disabled) {
         background: var(--fail-bg);
         border-color: var(--fail);
@@ -710,6 +719,7 @@
         · waited ${dur(run.slotWaitMs)}</span>
       ${testModeBadge(run.testMode)}
       ${failing ? '<span class="badge bad">a step failed</span>' : ''}
+      ${stopButton(run, 'Stop', 'Abort this commit and free its slot')}
     </div>
     ${run.subject ? `<div class="subject">${esc(run.subject)}</div>` : ''}
     <div class="progress" title="${done} of about ${total} steps done"><div style="width:${pct}%"></div></div>
@@ -745,6 +755,7 @@
               .concat(state.heldWithoutRun.map((s) => heldCard(s, state)))
               .join('')
           : '<div class="empty">Nothing is committing.</div>';
+        if (stopError) $('running').innerHTML += `<p class="error">${esc(stopError)}</p>`;
         $('abandoned').innerHTML =
           state.abandoned.length === 0
             ? ''
@@ -809,6 +820,67 @@
         }
       }
 
+      // Stop asks twice: the first click arms the button for a few seconds,
+      // the second sends it. No browser dialog.
+      const stopping = new Set();
+      let armedStop = '';
+      let armedTimer = 0;
+      let stopError = '';
+
+      function stopButton(run, label, title) {
+        const key = `${run.repoKey}/${run.name}`;
+        const armed = armedStop === key;
+        return `<button type="button" class="remove stop${armed ? ' confirming' : ''}"
+          data-repo-key="${esc(run.repoKey)}" data-name="${esc(run.name)}" title="${esc(title)}"
+          ${stopping.has(key) ? 'disabled' : ''}
+          aria-label="${esc(label)} ${esc(run.name)}">${armed ? `Confirm ${label.toLowerCase()}` : label}</button>`;
+      }
+
+      function rerender() {
+        if (!latest) return;
+        renderRunning(latest);
+        renderWaiting(latest);
+      }
+
+      async function stopRun(repoKey, name) {
+        const key = `${repoKey}/${name}`;
+        if (armedStop !== key) {
+          armedStop = key;
+          clearTimeout(armedTimer);
+          armedTimer = setTimeout(() => {
+            armedStop = '';
+            rerender();
+          }, 4000);
+          rerender();
+          return;
+        }
+        armedStop = '';
+        clearTimeout(armedTimer);
+        stopping.add(key);
+        stopError = '';
+        rerender();
+        try {
+          const response = await fetch('/api/runs/stop', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ repoKey, name }),
+          });
+          if (!response.ok) {
+            throw new Error((await response.text()).trim() || `HTTP ${response.status}`);
+          }
+        } catch (error) {
+          stopError = `Could not stop ${name}: ${error.message}`;
+        } finally {
+          // The runner needs a moment to exit; keep the button off until the
+          // run leaves the page.
+          setTimeout(() => {
+            stopping.delete(key);
+            rerender();
+          }, 15000);
+          rerender();
+        }
+      }
+
       // The waiter being dragged, so a poll mid-drag leaves the rows alone.
       let draggingId = null;
       let reorderError = '';
@@ -837,6 +909,7 @@
         aria-label="Move ${esc(w.name)} up" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button type="button" class="nudge" data-id="${esc(w.id)}" data-step="1"
         aria-label="Move ${esc(w.name)} down" ${i === last ? 'disabled' : ''}>↓</button>
+      ${stopButton(w, 'Cancel', 'Take this run out of the line')}
     </td></tr>`,
           )
           .join('');
@@ -1050,6 +1123,14 @@
         if (!button || button.disabled) return;
         removeAbandoned(button.dataset.repoKey, button.dataset.name);
       });
+
+      for (const section of ['running', 'waiting']) {
+        $(section).addEventListener('click', (event) => {
+          const button = event.target.closest('button.stop');
+          if (!button || button.disabled) return;
+          stopRun(button.dataset.repoKey, button.dataset.name);
+        });
+      }
 
       $('waiting').addEventListener('click', (event) => {
         const button = event.target.closest('button.nudge');

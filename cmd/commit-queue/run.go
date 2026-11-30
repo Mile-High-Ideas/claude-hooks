@@ -115,14 +115,22 @@ func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, 
 	return gitCommit(ctx, worktree, gitArgs, env, log)
 }
 
-// gitCommit runs git commit with the extra environment, forwarding an
-// interrupt to it rather than abandoning it mid-hook.
+// stopGrace is how long a stopped commit's processes get to exit after
+// SIGTERM before they are killed.
+var stopGrace = 10 * time.Second
+
+// gitCommit runs git commit with the extra environment in its own process
+// group. When ctx ends (the runner got SIGINT or SIGTERM, as from
+// `commit-queue stop`), it stops the whole group, hooks and checks
+// included: the commit process may never pass a signal on to them, and a
+// shell's background jobs ignore SIGINT.
 func gitCommit(ctx context.Context, worktree string, args, env []string, log io.Writer) int {
 	cmd := exec.Command("git", append([]string{"commit"}, args...)...)
 	cmd.Dir = worktree
 	cmd.Stdout = log
 	cmd.Stderr = log
 	cmd.Env = append(os.Environ(), env...)
+	startInOwnProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		say(log, "[run-commit] start git commit: %v\n", err)
 		return 1
@@ -133,16 +141,32 @@ func gitCommit(ctx context.Context, worktree string, args, env []string, log io.
 	case err := <-done:
 		return exitCode(err)
 	case <-ctx.Done():
-		// Windows cannot deliver an interrupt to another process.
-		if cmd.Process.Signal(os.Interrupt) != nil {
-			_ = cmd.Process.Kill()
-		}
-		// Wait for git to exit; the signal, not git, decides the exit code.
-		if err := <-done; err != nil {
-			say(log, "[run-commit] git commit after interrupt: %v\n", err)
-		}
+		say(log, "[run-commit] stopped: ending the commit and its checks\n")
+		stopCommit(cmd, done, log)
 		return signalExitCode(ctx, 130)
 	}
+}
+
+// stopCommit sends the commit's process group SIGTERM, then SIGKILL to
+// whatever is left after stopGrace, and waits for the commit to exit. The
+// signal, not the commit, decides the run's exit code.
+func stopCommit(cmd *exec.Cmd, done <-chan error, log io.Writer) {
+	if err := terminateGroup(cmd); err != nil {
+		_ = cmd.Process.Kill()
+	}
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(stopGrace):
+		say(log, "[run-commit] still running after %s; killing it\n", stopGrace)
+		_ = killGroup(cmd)
+		err = <-done
+	}
+	if err != nil {
+		say(log, "[run-commit] the stopped commit ended with: %v\n", err)
+	}
+	// Anything in the group that outlived the commit, such as a check's server.
+	_ = killGroup(cmd)
 }
 
 func exitCode(err error) int {

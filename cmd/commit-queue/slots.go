@@ -128,3 +128,24 @@ func moveWaiter(name, position string, out, errOut io.Writer) int {
 	say(out, "[commit-queue] moved %s to #%d\n", name, at)
 	return printStatus(false, out)
 }
+
+// stopRun stops this repo's run name: a running commit is aborted and frees
+// its slot, a waiting one leaves the line.
+func stopRun(name string, out, errOut io.Writer) int {
+	q, _, repo, err := openQueue(".", 0)
+	if err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	stopped, err := q.Stop(name, repo.CommonDir)
+	if err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	if stopped.Held {
+		say(out, "[commit-queue] stopping %s: its commit is being aborted and slot-%d freed\n", name, stopped.Slot)
+		return 0
+	}
+	say(out, "[commit-queue] stopping %s: it is leaving the line\n", name)
+	return 0
+}

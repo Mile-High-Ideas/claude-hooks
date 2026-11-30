@@ -1,0 +1,1 @@
+feat: commit-queue stop, and Stop and Cancel buttons on the dashboard, end a run and everything under it

@@ -13,8 +13,14 @@ import (
 )
 
 // queueTickets writes a waiting ticket for each name, in order, for the repo
-// in the working directory.
+// in the working directory, owned by this process.
 func queueTickets(t *testing.T, names ...string) {
+	t.Helper()
+	queueTicketsOwnedBy(t, os.Getpid(), names...)
+}
+
+// queueTicketsOwnedBy is queueTickets with the tickets owned by pid.
+func queueTicketsOwnedBy(t *testing.T, pid int, names ...string) {
 	t.Helper()
 	q, _, repo, err := openQueue(".", 0)
 	if err != nil {
@@ -26,10 +32,10 @@ func queueTickets(t *testing.T, names ...string) {
 	}
 	for i, name := range names {
 		ticket := commitqueue.Ticket{
-			ID:       fmt.Sprintf("%020d-%d", 1_000+i, os.Getpid()),
+			ID:       fmt.Sprintf("%020d-%d", 1_000+i, pid),
 			Name:     name,
 			Repo:     repo.CommonDir,
-			PID:      os.Getpid(),
+			PID:      pid,
 			QueuedAt: int64(1_000 + i),
 		}
 		data, err := json.Marshal(ticket)

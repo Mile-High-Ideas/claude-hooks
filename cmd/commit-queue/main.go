@@ -7,6 +7,7 @@
 //	commit-queue release <name>
 //	commit-queue move <name> <position>
 //	commit-queue bump <name>
+//	commit-queue stop <name>
 //	commit-queue status [--json]
 //	commit-queue wait [--all] [--poll <duration>]
 //	commit-queue dashboard [--port 4180] [--window 50] [--once]
@@ -38,6 +39,7 @@ const usage = `usage:
   commit-queue release <name>
   commit-queue move <name> <position>   reorder the line; 1 is next
   commit-queue bump <name>              move to the front of the line
+  commit-queue stop <name>              abort a running commit, or leave the line
   commit-queue status [--json]
   commit-queue wait [--all] [--poll <duration>]
   commit-queue dashboard [--host 127.0.0.1] [--port 4180] [--window 50] [--once]
@@ -93,6 +95,12 @@ func dispatch(args []string, out, errOut io.Writer) int {
 			return 2
 		}
 		return moveWaiter(cmdArgs[0], "1", out, errOut)
+	case "stop":
+		if len(cmdArgs) != 1 {
+			say(errOut, "%s", usage)
+			return 2
+		}
+		return stopRun(cmdArgs[0], out, errOut)
 	case "status":
 		fs := flag.NewFlagSet("status", flag.ContinueOnError)
 		fs.SetOutput(errOut)
