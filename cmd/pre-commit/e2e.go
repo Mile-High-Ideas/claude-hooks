@@ -29,9 +29,15 @@ type E2EConfig struct {
 	// suite derives its own ports, simulator and so on. 0 (the default)
 	// keeps the single machine-wide lock and sets no E2E_SLOT.
 	Slots int `json:"slots"`
-	// LockWaitSeconds is how long a suite waits for a lock or slot before
-	// failing. Defaults to 1800.
+	// LockWaitSeconds is how long the check waits, in all, for locks or
+	// slots before failing; every suite's wait comes out of the same budget.
+	// Defaults to 1800.
 	LockWaitSeconds int `json:"lockWaitSeconds"`
+	// CachePasses skips a suite that already passed, on this machine, with
+	// the same config and the same staged content under its paths. Passes
+	// are kept next to LockFile, in e2e-passes/, for 30 days. --all-files
+	// runs never use or record them.
+	CachePasses bool `json:"cachePasses"`
 }
 
 // E2ESuite is one end-to-end suite and the files that trigger it.
@@ -101,6 +107,18 @@ func e2eStepName(suite E2ESuite) string {
 	return "End-to-end tests " + suite.Name
 }
 
+// e2eRun is what every suite in one check shares.
+type e2eRun struct {
+	// deadline ends the check's wait for locks and slots.
+	deadline time.Time
+	// changedFiles is the path of a file listing the staged files, one per
+	// line, or "" under --all-files.
+	changedFiles string
+	// passTree is the staged tree for the pass cache, or "" when caching
+	// is off.
+	passTree string
+}
+
 // checkE2E runs each affected suite in turn, holding the machine-wide e2e lock
 // (or a slot) for each one, and fails if any suite fails or times out. Each
 // suite gets its own start and status line on w.
@@ -109,23 +127,17 @@ func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 	if len(suites) == 0 {
 		return nil
 	}
+	run, cleanup, err := newE2ERun(files, all, config)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
 
 	var failures []string
 	for _, suite := range suites {
-		if !compactMode() {
-			_, _ = fmt.Fprintf(w, "   Running %s end-to-end tests...\n", suite.Name)
-		}
-		output, err := runE2ESuite(w, suite, config)
-		if !compactMode() {
-			_, _ = fmt.Fprint(w, output)
-		}
-		printStatusTo(w, e2eStepName(suite), err == nil, "")
-		report := output
-		if err != nil {
-			report = fmt.Sprintf("%s\n\n%v", output, err)
+		if err := runOrSkipSuite(w, suite, config, run); err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", suite.Name, err))
 		}
-		_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.Name, report, err != nil)
 	}
 
 	if len(failures) > 0 {
@@ -135,39 +147,133 @@ func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 	return nil
 }
 
+// newE2ERun starts the check's lock deadline, writes the changed-file list
+// and, with CachePasses, snapshots the staged tree. cleanup removes the list.
+func newE2ERun(files []string, all bool, config E2EConfig) (e2eRun, func(), error) {
+	run := e2eRun{deadline: time.Now().Add(e2eLockWait(config))}
+	cleanup := func() {}
+	if !all {
+		path, err := writeChangedFiles(files)
+		if err != nil {
+			return run, cleanup, err
+		}
+		run.changedFiles = path
+		cleanup = func() { _ = os.Remove(path) }
+	}
+	if config.CachePasses && !all {
+		tree, err := stagedTree()
+		if err != nil {
+			return run, cleanup, err
+		}
+		run.passTree = tree
+	}
+	return run, cleanup, nil
+}
+
+// writeChangedFiles writes files, one per line, to a temp file for the
+// suites to read through E2E_CHANGED_FILES.
+func writeChangedFiles(files []string) (string, error) {
+	file, err := os.CreateTemp("", "e2e-changed-*.txt")
+	if err != nil {
+		return "", fmt.Errorf("create changed-files list: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+	for _, name := range files {
+		if _, err := fmt.Fprintln(file, name); err != nil {
+			return "", fmt.Errorf("write changed-files list: %w", err)
+		}
+	}
+	return file.Name(), nil
+}
+
+// runOrSkipSuite runs one suite and writes its report, or with a recorded
+// pass for the same inputs, prints it as skipped instead.
+func runOrSkipSuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) error {
+	key, err := suitePassKey(suite, run)
+	if err != nil {
+		return err
+	}
+	store := e2ePassStore(config)
+	if key != "" && passedBefore(store, key) {
+		printStartTo(w, e2eStepName(suite))
+		printStatusTo(w, e2eStepName(suite), true, "skipped")
+		if !compactMode() {
+			_, _ = fmt.Fprintf(w, "   %s passed before on the same content; skipped\n", suite.Name)
+		}
+		_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.Name,
+			"Skipped: this suite passed before on the same config and staged content.", false)
+		return nil
+	}
+
+	if !compactMode() {
+		_, _ = fmt.Fprintf(w, "   Running %s end-to-end tests...\n", suite.Name)
+	}
+	output, err := runE2ESuite(w, suite, config, run)
+	if !compactMode() {
+		_, _ = fmt.Fprint(w, output)
+	}
+	printStatusTo(w, e2eStepName(suite), err == nil, "")
+	report := output
+	if err != nil {
+		report = fmt.Sprintf("%s\n\n%v", output, err)
+	}
+	_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.Name, report, err != nil)
+	if err == nil && key != "" {
+		_ = recordPass(store, key, suite)
+	}
+	return err
+}
+
+// suitePassKey is the suite's pass-cache key, or "" when caching is off.
+func suitePassKey(suite E2ESuite, run e2eRun) (string, error) {
+	if run.passTree == "" {
+		return "", nil
+	}
+	return e2ePassKey(suite, run.passTree)
+}
+
 // E2ESlotEnv names the variable that tells a suite which slot it holds.
 const E2ESlotEnv = "E2E_SLOT"
+
+// E2EChangedFilesEnv names the variable holding the path of the staged-file
+// list. It is unset under --all-files, which means: run everything.
+const E2EChangedFilesEnv = "E2E_CHANGED_FILES"
 
 // runE2ESuite waits for the e2e lock (or a free slot), then prints the
 // suite's start line and runs it with its timeout. The start comes after the
 // wait so the suite's time on the dashboard is its run, not its queue.
-func runE2ESuite(w io.Writer, suite E2ESuite, config E2EConfig) (string, error) {
+func runE2ESuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) (string, error) {
 	paths := e2eLockPaths(config)
-	lock, index, err := waitForE2ELock(w, paths, e2eLockWait(config))
+	lock, index, err := waitForE2ELock(w, paths, run.deadline)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = lock.Close() }()
 	printStartTo(w, e2eStepName(suite))
 
-	env := suite.Env
+	extra := map[string]string{}
 	if config.Slots > 0 {
-		env = withSlotEnv(suite.Env, index+1)
+		extra[E2ESlotEnv] = strconv.Itoa(index + 1)
+	}
+	if run.changedFiles != "" {
+		extra[E2EChangedFilesEnv] = run.changedFiles
 	}
 	timeout := time.Duration(suite.TimeoutSeconds) * time.Second
 	if timeout <= 0 {
 		timeout = defaultE2ETimeoutSeconds * time.Second
 	}
-	return runWithTimeout(suite.Dir, env, timeout, suite.Command, suite.Args...)
+	return runWithTimeout(suite.Dir, withEnv(suite.Env, extra), timeout, suite.Command, suite.Args...)
 }
 
-// withSlotEnv returns a copy of env with E2E_SLOT set to slot.
-func withSlotEnv(env map[string]string, slot int) map[string]string {
-	merged := make(map[string]string, len(env)+1)
+// withEnv returns a copy of env with extra added over it.
+func withEnv(env, extra map[string]string) map[string]string {
+	merged := make(map[string]string, len(env)+len(extra))
 	for key, value := range env {
 		merged[key] = value
 	}
-	merged[E2ESlotEnv] = strconv.Itoa(slot)
+	for key, value := range extra {
+		merged[key] = value
+	}
 	return merged
 }
 
@@ -207,15 +313,14 @@ func runWithTimeout(dir string, env map[string]string, timeout time.Duration, na
 	}
 }
 
-// waitForE2ELock takes the first free lock of paths, retrying until wait runs
-// out, and returns it with its index. Closing the returned file releases it;
+// waitForE2ELock takes the first free lock of paths, retrying until deadline,
+// and returns it with its index. Closing the returned file releases it;
 // the files are never removed, so a waiting process always locks the same
 // files.
-func waitForE2ELock(w io.Writer, paths []string, wait time.Duration) (*os.File, int, error) {
+func waitForE2ELock(w io.Writer, paths []string, deadline time.Time) (*os.File, int, error) {
 	if err := os.MkdirAll(filepath.Dir(paths[0]), 0o755); err != nil {
 		return nil, 0, fmt.Errorf("create e2e lock dir: %w", err)
 	}
-	deadline := time.Now().Add(wait)
 	announced := false
 	for {
 		for index, path := range paths {
@@ -224,7 +329,7 @@ func waitForE2ELock(w io.Writer, paths []string, wait time.Duration) (*os.File, 
 			}
 		}
 		if time.Now().After(deadline) {
-			return nil, 0, fmt.Errorf("other end-to-end runs held %s for over %s", strings.Join(paths, ", "), wait)
+			return nil, 0, fmt.Errorf("other end-to-end runs held %s past this check's lock wait", strings.Join(paths, ", "))
 		}
 		if !announced && !compactMode() {
 			_, _ = fmt.Fprintln(w, "   Waiting for another end-to-end run to finish...")

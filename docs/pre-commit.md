@@ -861,7 +861,8 @@ in `e2eConfig`:
   ],
   "lockFile": "~/.local/state/claude-hooks/e2e.lock", // default
   "slots": 0, // default 0: one suite at a time
-  "lockWaitSeconds": 1800 // default 1800
+  "lockWaitSeconds": 1800, // default 1800, for the whole check
+  "cachePasses": false // default false
 }
 ```
 
@@ -869,7 +870,9 @@ in `e2eConfig`:
   server, a local database), so every suite on the machine, in every repo and
   worktree, takes the same lock first and waits for it, up to
   `lockWaitSeconds`. Two commits in the commit queue's two slots therefore run
-  their suites in turn.
+  their suites in turn. The wait is one budget for the whole check: once a
+  suite has used it up, the suites after it fail on their first try instead
+  of each waiting again.
 - **Slots.** A repo whose suites can derive their ports (and simulators, and
   anything else they bind) from a number sets `"slots": N`. Up to N suites
   then run at once: each takes the first free of `e2e-slot-1.lock` to
@@ -885,6 +888,18 @@ in `e2eConfig`:
   killed, so servers it started do not outlive it.
 - **Reports.** `<reportDir>/e2e/<suite>/fullreport.txt`, plus `findings.txt`
   when the suite fails.
+- **Pass cache.** With `"cachePasses": true`, a suite that already passed on
+  this machine with the same config and the same staged content under its
+  `paths` is skipped, and shows as skipped on the dashboard. That covers a
+  commit retried after another check failed, a message-only amend, and a
+  rebase that left the suite's paths alone, in any worktree. Passes live in
+  `e2e-passes/` next to `lockFile` for 30 days. A suite that depends on
+  something outside its `paths` (a simulator image, a global tool) can pass
+  on stale inputs, so list everything it reads. `--all-files` never uses or
+  records a pass.
+- **Changed files.** Each suite gets `E2E_CHANGED_FILES`, the path of a file
+  listing the staged files, one per line, so it can pick the specs or flows
+  they affect. It is unset under `--all-files`: run everything.
 - **Steps.** Each suite gets its own start and status line, named
   `End-to-end tests <suite>`, so the commit-queue dashboard shows `web` and
   `android` as separate lines (and bars, and p95s) under `End-to-end tests`,

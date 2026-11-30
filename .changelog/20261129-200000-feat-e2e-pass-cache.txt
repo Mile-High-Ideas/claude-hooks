@@ -1,0 +1,1 @@
+feat: e2e checks share one lock-wait budget, pass E2E_CHANGED_FILES to suites, and with e2eConfig.cachePasses skip suites that passed on the same content

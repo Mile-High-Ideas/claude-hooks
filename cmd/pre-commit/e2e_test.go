@@ -84,12 +84,12 @@ func TestRunWithTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 
 func TestWaitForE2ELockWaitsForTheHolder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "locks", "e2e.lock")
-	held, _, err := waitForE2ELock(io.Discard, []string{path}, time.Second)
+	held, _, err := waitForE2ELock(io.Discard, []string{path}, time.Now().Add(time.Second))
 	if err != nil {
 		t.Fatalf("first lock: %v", err)
 	}
 
-	if _, _, err := waitForE2ELock(io.Discard, []string{path}, 100*time.Millisecond); err == nil {
+	if _, _, err := waitForE2ELock(io.Discard, []string{path}, time.Now().Add(100*time.Millisecond)); err == nil {
 		t.Fatal("took a lock another run holds")
 	}
 
@@ -97,7 +97,7 @@ func TestWaitForE2ELockWaitsForTheHolder(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		_ = held.Close()
 	}()
-	second, _, err := waitForE2ELock(io.Discard, []string{path}, 10*time.Second)
+	second, _, err := waitForE2ELock(io.Discard, []string{path}, time.Now().Add(10*time.Second))
 	if err != nil {
 		t.Fatalf("did not get the lock once it was released: %v", err)
 	}
@@ -127,20 +127,20 @@ func TestWaitForE2ELockTakesTheNextFreeSlot(t *testing.T) {
 	dir := t.TempDir()
 	paths := e2eLockPaths(E2EConfig{LockFile: filepath.Join(dir, "e2e.lock"), Slots: 2})
 
-	first, firstIndex, err := waitForE2ELock(io.Discard, paths, time.Second)
+	first, firstIndex, err := waitForE2ELock(io.Discard, paths, time.Now().Add(time.Second))
 	if err != nil || firstIndex != 0 {
 		t.Fatalf("first slot: index %d, %v", firstIndex, err)
 	}
-	second, secondIndex, err := waitForE2ELock(io.Discard, paths, time.Second)
+	second, secondIndex, err := waitForE2ELock(io.Discard, paths, time.Now().Add(time.Second))
 	if err != nil || secondIndex != 1 {
 		t.Fatalf("second slot: index %d, %v", secondIndex, err)
 	}
-	if _, _, err := waitForE2ELock(io.Discard, paths, 100*time.Millisecond); err == nil {
+	if _, _, err := waitForE2ELock(io.Discard, paths, time.Now().Add(100*time.Millisecond)); err == nil {
 		t.Fatal("took a slot while both were held")
 	}
 
 	_ = first.Close()
-	again, againIndex, err := waitForE2ELock(io.Discard, paths, time.Second)
+	again, againIndex, err := waitForE2ELock(io.Discard, paths, time.Now().Add(time.Second))
 	if err != nil || againIndex != 0 {
 		t.Fatalf("freed slot: index %d, %v", againIndex, err)
 	}
@@ -163,7 +163,7 @@ func TestRunE2ESuiteSetsTheSlot(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			output, err := runE2ESuite(io.Discard, suite, E2EConfig{LockFile: lockFile, Slots: tt.slots})
+			output, err := runE2ESuite(io.Discard, suite, E2EConfig{LockFile: lockFile, Slots: tt.slots}, e2eRun{deadline: time.Now().Add(time.Second)})
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
