@@ -846,6 +846,8 @@ in `e2eConfig`:
       "command": "bunx",
       "args": ["playwright", "test", "--project=chromium"],
       "env": { "CI": "true" },
+      // Kept in the report when the suite fails, relative to dir.
+      "artifacts": ["test-results"],
       "timeoutSeconds": 900 // default 900
     },
     {
@@ -898,6 +900,11 @@ in `e2eConfig`:
   killed, so servers it started do not outlive it.
 - **Reports.** `<reportDir>/e2e/<suite>/fullreport.txt`, plus `findings.txt`
   when the suite fails.
+- **Artifacts.** When a suite fails, each `artifacts` path (a file or folder
+  relative to `dir`, such as Playwright's `test-results`) is copied into
+  `<reportDir>/e2e/<suite>/artifacts/`, up to 200 MB per suite, so the
+  screenshots of that run survive the next one. The commit queue dashboard
+  shows them under the run's Reports.
 - **Pass cache.** With `"cachePasses": true`, a suite that already passed on
   this machine with the same config and the same staged content under its
   `paths` is skipped, and shows as skipped on the dashboard. That covers a

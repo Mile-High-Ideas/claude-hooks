@@ -104,6 +104,12 @@ type E2ESuite struct {
 	// TimeoutSeconds kills the suite and everything it started after this
 	// long. Defaults to 900.
 	TimeoutSeconds int `json:"timeoutSeconds"`
+	// Artifacts are files or folders, relative to Dir, that the suite
+	// leaves behind (Playwright's "test-results", a Maestro output folder).
+	// When the suite fails they are copied into its report folder under
+	// artifacts/, so the commit queue dashboard can show the screenshots
+	// of that run after the next run has overwritten them.
+	Artifacts []string `json:"artifacts,omitempty"`
 }
 
 const (
@@ -320,6 +326,11 @@ func runOrSkipSuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) e
 		report = fmt.Sprintf("%s\n\n%v", output, err)
 	}
 	_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.Name, report, err != nil)
+	if err != nil {
+		if copyErr := copyE2EArtifacts(suite); copyErr != nil && !compactMode() {
+			_, _ = fmt.Fprintf(w, "   could not keep %s artifacts: %v\n", suite.Name, copyErr)
+		}
+	}
 	if err == nil && key != "" {
 		_ = recordPass(store, key, suite)
 	}

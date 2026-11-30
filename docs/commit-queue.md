@@ -108,6 +108,7 @@ One page that refreshes every two seconds:
 - **Waiting:** the line in serving order, with position, repo and wait time. Drag rows, or use ↑ ↓, to reorder; drop one on a running commit to swap them; Cancel takes a run out of the line.
 - **Running cards:** Stop and Back in line (each asks for a second click), and a skip button on each running or upcoming step.
 - **Recently finished:** results, time in slot, and whether the app test suites ran in parallel or one after another (`testConfig.parallel`).
+- **Reports:** every run whose pre-commit announced a report folder (`Reports will be written to: …`) gets a Reports button, on its running card and its row under Recently finished. It opens the run's `analysis-reports/<branch>_<stamp>/` folder grouped by check, checks that wrote `findings.txt` first: text shown inline (the last 1 MB of a long one, terminal colors stripped), screenshots and videos previewed, HTML reports in a sandboxed frame. Expanding a finished run lists the checks that wrote findings. The folder is read where the run left it, so a removed worktree takes its reports with it.
 - **Bottlenecks:** p50/p95 per step over the last N runs, and slot time split by test mode.
 
 Every scan stores newly finished runs in `<state>/history.jsonl`. The first scan backfills every log on disk. `COMMIT_QUEUE_DASHBOARD_PORT` sets the default port. The page and its statistics cover every repo using the queue, each run labelled with its repo.

@@ -24,4 +24,13 @@ echo "→ Running pre-commit checks"
 ./bin/pre-commit
 
 echo "→ Running go test ./..."
-go test ./...
+# The hook inherits GIT_INDEX_FILE (and GIT_DIR in a worktree) for the
+# commit being made. Tests that build throwaway repos with plain `git`
+# would inherit them too and stage their fixtures into this commit
+# (032daa4 committed apps/web/a.ts, docs/readme.md and package.json that
+# way), so the tests run without git's local variables.
+unset_git_env=()
+while IFS= read -r var; do
+    unset_git_env+=(-u "$var")
+done < <(git rev-parse --local-env-vars)
+env "${unset_git_env[@]}" go test ./...
