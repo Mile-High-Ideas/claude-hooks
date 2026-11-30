@@ -81,12 +81,12 @@ func TestRunWithTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 
 func TestWaitForE2ELockWaitsForTheHolder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "locks", "e2e.lock")
-	held, err := waitForE2ELock(path, time.Second)
+	held, _, err := waitForE2ELock([]string{path}, time.Second)
 	if err != nil {
 		t.Fatalf("first lock: %v", err)
 	}
 
-	if _, err := waitForE2ELock(path, 100*time.Millisecond); err == nil {
+	if _, _, err := waitForE2ELock([]string{path}, 100*time.Millisecond); err == nil {
 		t.Fatal("took a lock another run holds")
 	}
 
@@ -94,11 +94,84 @@ func TestWaitForE2ELockWaitsForTheHolder(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		_ = held.Close()
 	}()
-	second, err := waitForE2ELock(path, 10*time.Second)
+	second, _, err := waitForE2ELock([]string{path}, 10*time.Second)
 	if err != nil {
 		t.Fatalf("did not get the lock once it was released: %v", err)
 	}
 	_ = second.Close()
+}
+
+func TestE2ELockPaths(t *testing.T) {
+	tests := []struct {
+		name   string
+		config E2EConfig
+		want   []string
+	}{
+		{"no slots keeps the single lock", E2EConfig{LockFile: "/s/e2e.lock"}, []string{"/s/e2e.lock"}},
+		{"one file per slot next to it", E2EConfig{LockFile: "/s/e2e.lock", Slots: 3},
+			[]string{"/s/e2e-slot-1.lock", "/s/e2e-slot-2.lock", "/s/e2e-slot-3.lock"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := e2eLockPaths(tt.config); strings.Join(got, ",") != strings.Join(tt.want, ",") {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWaitForE2ELockTakesTheNextFreeSlot(t *testing.T) {
+	dir := t.TempDir()
+	paths := e2eLockPaths(E2EConfig{LockFile: filepath.Join(dir, "e2e.lock"), Slots: 2})
+
+	first, firstIndex, err := waitForE2ELock(paths, time.Second)
+	if err != nil || firstIndex != 0 {
+		t.Fatalf("first slot: index %d, %v", firstIndex, err)
+	}
+	second, secondIndex, err := waitForE2ELock(paths, time.Second)
+	if err != nil || secondIndex != 1 {
+		t.Fatalf("second slot: index %d, %v", secondIndex, err)
+	}
+	if _, _, err := waitForE2ELock(paths, 100*time.Millisecond); err == nil {
+		t.Fatal("took a slot while both were held")
+	}
+
+	_ = first.Close()
+	again, againIndex, err := waitForE2ELock(paths, time.Second)
+	if err != nil || againIndex != 0 {
+		t.Fatalf("freed slot: index %d, %v", againIndex, err)
+	}
+	_ = again.Close()
+	_ = second.Close()
+}
+
+func TestRunE2ESuiteSetsTheSlot(t *testing.T) {
+	suite := E2ESuite{Name: "portal", Command: "sh", Args: []string{"-c", `echo "slot=${E2E_SLOT:-none} env=$GREETING"`},
+		Env: map[string]string{"GREETING": "hi"}}
+	lockFile := filepath.Join(t.TempDir(), "e2e.lock")
+
+	tests := []struct {
+		name  string
+		slots int
+		want  string
+	}{
+		{"single lock sets no slot", 0, "slot=none env=hi"},
+		{"slots hand out the first free one", 2, "slot=1 env=hi"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			output, err := runE2ESuite(suite, E2EConfig{LockFile: lockFile, Slots: tt.slots})
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if strings.TrimSpace(output) != tt.want {
+				t.Errorf("output %q, want %q", output, tt.want)
+			}
+		})
+	}
+	if _, ok := suite.Env[E2ESlotEnv]; ok {
+		t.Error("E2E_SLOT leaked into the suite's configured env")
+	}
 }
 
 func TestCheckE2EReportsEachSuite(t *testing.T) {

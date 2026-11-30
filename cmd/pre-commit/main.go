@@ -371,7 +371,7 @@ func printAvailableChecks() {
 	fmt.Println("  changelog          - Validate changelog entries")
 	fmt.Println("  goLint             - Go linting (if enabled)")
 	fmt.Println("  nativeBuild        - Native app compilation check (iOS/Android)")
-	fmt.Println("  e2e                - End-to-end suites whose paths changed (e2eConfig.suites), one at a time")
+	fmt.Println("  e2e                - End-to-end suites whose paths changed (e2eConfig.suites), one at a time or in slots")
 	fmt.Println("  convexValidation   - Convex schema validation (if enabled)")
 	fmt.Println("  buildCheck         - Build verification (if enabled)")
 	fmt.Println("  bundleCheck        - Run app bundlers (e.g. expo export) without native compile")

@@ -259,7 +259,8 @@ type Features struct {
 	TestQuality      bool `json:"testQuality"`
 	NativeBuild      bool `json:"nativeBuild"`
 	// E2E runs end-to-end suites whose paths changed, one at a time across
-	// the machine, each with a timeout. Configured via e2eConfig.
+	// the machine (or up to e2eConfig.slots at once), each with a timeout.
+	// Configured via e2eConfig.
 	E2E                     bool `json:"e2e"`
 	DataLayerCheck          bool `json:"dataLayerCheck"`
 	MaestroValidation       bool `json:"maestroValidation"`
