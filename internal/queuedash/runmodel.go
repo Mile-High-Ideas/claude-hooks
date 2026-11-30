@@ -59,6 +59,7 @@ func BuildRun(in RunInput) Run {
 		RunMs:          span(slotAcquiredAt, finishedAt),
 		TotalMs:        span(queuedAt, finishedAt),
 		Failure:        failureOf(parsed, exitCode),
+		Requeues:       parsed.Requeues,
 		Steps:          steps,
 	}
 }

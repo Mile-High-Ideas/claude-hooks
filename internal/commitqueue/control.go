@@ -1,0 +1,141 @@
+package commitqueue
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+)
+
+// RunControl is what someone has asked of a run beyond its commit. It lives
+// in <state>/control/<repo key>/<name>.json; the runner removes it when the
+// run ends.
+type RunControl struct {
+	// RequeueAt, when above zero, makes the runner's next stop a trip back
+	// to the line, to this position, instead of the end of the run.
+	RequeueAt int `json:"requeueAt,omitempty"`
+	// Skip names steps the run's pre-commit check should skip.
+	Skip []string `json:"skip,omitempty"`
+}
+
+// RunRef names a run: its name within a repository.
+type RunRef struct {
+	Name string
+	Repo string
+}
+
+// ControlPath is where ref's control file lives.
+func (q *Queue) ControlPath(ref RunRef) string {
+	return filepath.Join(q.dir, "control", RepoKey(ref.Repo), FileSafe(ref.Name)+".json")
+}
+
+// ReadControl returns ref's control, or the zero value when there is none.
+func (q *Queue) ReadControl(ref RunRef) (RunControl, error) {
+	return readControl(q.ControlPath(ref))
+}
+
+// ReadControlFile reads a control file by path, as a run's hook does through
+// the path its runner hands it. A missing file is the zero value.
+func ReadControlFile(path string) (RunControl, error) {
+	return readControl(path)
+}
+
+func readControl(path string) (RunControl, error) {
+	var ctl RunControl
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return ctl, nil
+	}
+	if err != nil {
+		return ctl, fmt.Errorf("commitqueue: read control: %w", err)
+	}
+	if err := json.Unmarshal(data, &ctl); err != nil {
+		return ctl, fmt.Errorf("commitqueue: decode control %s: %w", filepath.Base(path), err)
+	}
+	return ctl, nil
+}
+
+// UpdateControl changes ref's control under the queue lock.
+func (q *Queue) UpdateControl(ref RunRef, change func(*RunControl)) error {
+	return q.withLock(func() error {
+		path := q.ControlPath(ref)
+		ctl, err := readControl(path)
+		if err != nil {
+			return err
+		}
+		change(&ctl)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return fmt.Errorf("commitqueue: create control dir: %w", err)
+		}
+		return replaceJSON(path, ctl)
+	})
+}
+
+// ClearControl removes ref's control file, as its runner does when the run
+// ends, so the next run of that name starts clean.
+func (q *Queue) ClearControl(ref RunRef) error {
+	return removeIfExists(q.ControlPath(ref))
+}
+
+// TakeRequeue returns the position a requeue asked for and clears it, or 0
+// when none was asked.
+func (q *Queue) TakeRequeue(ref RunRef) (int, error) {
+	position := 0
+	err := q.UpdateControl(ref, func(ctl *RunControl) {
+		position = ctl.RequeueAt
+		ctl.RequeueAt = 0
+	})
+	return position, err
+}
+
+// Requeue sends a running run back to the line at position: its commit is
+// aborted and its slot freed, as by Stop, and its runner then waits again
+// from that place and reruns the commit when served. Only a run that holds a
+// slot can be requeued.
+func (q *Queue) Requeue(ref RunRef, position int) (Stopped, error) {
+	if position < 1 {
+		return Stopped{}, fmt.Errorf("commitqueue: position must be 1 or more, got %d", position)
+	}
+	target, err := q.stopTarget(ref.Name, ref.Repo)
+	if err != nil {
+		return Stopped{}, err
+	}
+	if !target.Held {
+		return Stopped{}, fmt.Errorf("%w: %s is waiting, not running; move it instead", ErrNotRunning, ref.Name)
+	}
+	if err := q.UpdateControl(ref, func(ctl *RunControl) { ctl.RequeueAt = position }); err != nil {
+		return Stopped{}, err
+	}
+	stopped, err := q.Stop(ref.Name, ref.Repo)
+	if err != nil {
+		_, _ = q.TakeRequeue(ref)
+	}
+	return stopped, err
+}
+
+// ErrNotRunning: a requeue or swap named a run that holds no slot.
+var ErrNotRunning = errors.New("commitqueue: run holds no slot")
+
+// Swap gives running's slot to waiting: waiting moves to the front of the
+// line and running goes back in behind it, so waiting is served by the slot
+// running frees.
+// Nothing moves unless running is a runner that can be requeued.
+func (q *Queue) Swap(running, waiting RunRef) error {
+	target, err := q.stopTarget(running.Name, running.Repo)
+	if err != nil {
+		return err
+	}
+	if !target.Held {
+		return fmt.Errorf("%w: %s is waiting, not running", ErrNotRunning, running.Name)
+	}
+	if !isCommitQueueProcess(target.PID) {
+		return ErrNotARunner
+	}
+	if err := q.Move(waiting.Name, waiting.Repo, 1); err != nil {
+		return err
+	}
+	_, err = q.Requeue(running, 2)
+	return err
+}

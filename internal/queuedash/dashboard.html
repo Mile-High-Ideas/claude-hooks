@@ -289,8 +289,27 @@
         padding: 1px 9px;
         cursor: pointer;
       }
-      button.stop {
+      button.stop,
+      button.requeue {
+        margin-left: 4px;
+      }
+      .card-actions {
         margin-left: auto;
+        display: inline-flex;
+        gap: 4px;
+      }
+      button.requeue {
+        color: var(--accent);
+      }
+      button.requeue.confirming,
+      button.requeue.confirming:hover:not(:disabled) {
+        background: var(--accent);
+        color: #ffffff;
+        border-color: var(--accent);
+      }
+      .card.drop-swap {
+        outline: 2px dashed var(--accent);
+        outline-offset: 2px;
       }
       button.stop.confirming,
       button.stop.confirming:hover:not(:disabled) {
@@ -709,7 +728,7 @@
           run.steps.filter((s) => !s.derived).length + run.pending.length;
         const pct = total === 0 ? 0 : Math.round((done / total) * 100);
         const failing = run.steps.some((s) => s.result === 'failed');
-        return `<div class="card">
+        return `<div class="card run-card" data-repo-key="${esc(run.repoKey)}" data-name="${esc(run.name)}">
     <div class="card-head">
       <span class="name">${esc(run.name)}</span>
       ${repoTag(run.repo)}
@@ -719,7 +738,11 @@
         · waited ${dur(run.slotWaitMs)}</span>
       ${testModeBadge(run.testMode)}
       ${failing ? '<span class="badge bad">a step failed</span>' : ''}
-      ${stopButton(run, 'Stop', 'Abort this commit and free its slot')}
+      ${run.requeues ? `<span class="badge tag">requeued${run.requeues > 1 ? ` ×${run.requeues}` : ''}</span>` : ''}
+      <span class="card-actions">
+        ${actionButton(run, 'requeue', 'Back in line', 'Abort this commit and put it back in line at #2; it reruns when served')}
+        ${stopButton(run, 'Stop', 'Abort this commit and free its slot')}
+      </span>
     </div>
     ${run.subject ? `<div class="subject">${esc(run.subject)}</div>` : ''}
     <div class="progress" title="${done} of about ${total} steps done"><div style="width:${pct}%"></div></div>
@@ -747,6 +770,7 @@
       }
 
       function renderRunning(state) {
+        if (draggingId) return;
         const busy = state.running.length + state.heldWithoutRun.length;
         $('running-count').textContent = `${busy} of ${state.slotCount} slots`;
         $('running').innerHTML = busy
@@ -827,6 +851,17 @@
       let armedTimer = 0;
       let stopError = '';
 
+      // A running card's second action: back to the line at #2. Armed and
+      // sent like Stop.
+      function actionButton(run, kind, label, title) {
+        const key = `${run.repoKey}/${run.name}`;
+        const armed = armedStop === `${kind}:${key}`;
+        return `<button type="button" class="remove ${kind}${armed ? ' confirming' : ''}"
+          data-repo-key="${esc(run.repoKey)}" data-name="${esc(run.name)}" title="${esc(title)}"
+          ${stopping.has(key) ? 'disabled' : ''}
+          aria-label="${esc(label)}: ${esc(run.name)}">${armed ? `Confirm` : label}</button>`;
+      }
+
       function stopButton(run, label, title) {
         const key = `${run.repoKey}/${run.name}`;
         const armed = armedStop === key;
@@ -881,6 +916,61 @@
         }
       }
 
+      async function postAction(path, body, failure) {
+        stopError = '';
+        try {
+          const response = await fetch(path, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+          if (!response.ok) {
+            throw new Error((await response.text()).trim() || `HTTP ${response.status}`);
+          }
+        } catch (error) {
+          stopError = `${failure}: ${error.message}`;
+        }
+        rerender();
+      }
+
+      async function requeueRun(repoKey, name) {
+        const key = `${repoKey}/${name}`;
+        const armKey = `requeue:${key}`;
+        if (armedStop !== armKey) {
+          armedStop = armKey;
+          clearTimeout(armedTimer);
+          armedTimer = setTimeout(() => {
+            armedStop = '';
+            rerender();
+          }, 4000);
+          rerender();
+          return;
+        }
+        armedStop = '';
+        clearTimeout(armedTimer);
+        stopping.add(key);
+        rerender();
+        await postAction('/api/runs/requeue', { repoKey, name }, `Could not requeue ${name}`);
+        setTimeout(() => {
+          stopping.delete(key);
+          rerender();
+        }, 15000);
+      }
+
+      // Dropping a waiting row on a running card gives it that card's slot.
+      async function swapRuns(running, waitingId) {
+        const waiting = latest?.waiting.find((w) => w.id === waitingId);
+        if (!waiting) return;
+        await postAction(
+          '/api/runs/swap',
+          {
+            running,
+            waiting: { repoKey: waiting.repoKey, name: waiting.name },
+          },
+          `Could not swap ${waiting.name} with ${running.name}`,
+        );
+      }
+
       // The waiter being dragged, so a poll mid-drag leaves the rows alone.
       let draggingId = null;
       let reorderError = '';
@@ -917,7 +1007,7 @@
     <thead><tr><th class="num">#</th><th>Name</th><th class="hide-sm">Repo</th><th class="hide-sm">Branch</th>
     <th class="hide-sm">Subject</th><th class="num">Queued</th><th class="num">Waiting</th><th><span class="sr-only">Order</span></th></tr></thead>
     <tbody>${rows}</tbody></table></div>
-    <div class="legend">#1 takes the next slot that frees up. Drag a row, or use ↑ ↓, to change the order.</div>
+    <div class="legend">#1 takes the next slot that frees up. Drag a row, or use ↑ ↓, to change the order; drop it on a running commit to swap them.</div>
     ${reorderError ? `<p class="error">${esc(reorderError)}</p>` : ''}`;
       }
 
@@ -1124,6 +1214,42 @@
         removeAbandoned(button.dataset.repoKey, button.dataset.name);
       });
 
+      $('running').addEventListener('click', (event) => {
+        const button = event.target.closest('button.requeue');
+        if (!button || button.disabled) return;
+        requeueRun(button.dataset.repoKey, button.dataset.name);
+      });
+
+      function clearSwapMarks() {
+        for (const card of $('running').querySelectorAll('.drop-swap')) {
+          card.classList.remove('drop-swap');
+        }
+      }
+
+      $('running').addEventListener('dragover', (event) => {
+        const card = event.target.closest('.run-card');
+        if (!card || !draggingId) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        clearSwapMarks();
+        card.classList.add('drop-swap');
+      });
+
+      $('running').addEventListener('dragleave', (event) => {
+        const card = event.target.closest('.run-card');
+        if (card && !card.contains(event.relatedTarget)) card.classList.remove('drop-swap');
+      });
+
+      $('running').addEventListener('drop', (event) => {
+        const card = event.target.closest('.run-card');
+        if (!card || !draggingId) return;
+        event.preventDefault();
+        const moved = draggingId;
+        draggingId = null;
+        clearSwapMarks();
+        swapRuns({ repoKey: card.dataset.repoKey, name: card.dataset.name }, moved);
+      });
+
       for (const section of ['running', 'waiting']) {
         $(section).addEventListener('click', (event) => {
           const button = event.target.closest('button.stop');
@@ -1185,7 +1311,8 @@
         if (!draggingId) return;
         draggingId = null;
         clearDropMarks();
-        if (latest) renderWaiting(latest);
+        clearSwapMarks();
+        rerender();
       });
 
       $('recent').addEventListener('click', (event) => {

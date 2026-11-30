@@ -88,31 +88,87 @@ func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, 
 		return 1
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ref := commitqueue.RunRef{Name: name, Repo: repo.CommonDir}
+	defer func() { _ = q.ClearControl(ref) }()
+	// Mark the commit as this run's, for `commit-queue require` in its hooks,
+	// and hand the hooks the run's control file (steps to skip).
+	env = append(env, runMarkerEnv+"="+name, ControlEnv+"="+q.ControlPath(ref))
+
+	// One subscription for the whole run, so a signal between attempts is
+	// never left to the default action, which would skip the exit file.
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigs)
+
+	moveTo := 0
+	for {
+		code, requeueAt := commitAttempt(sigs, q, ref, worktree, gitArgs, env, log, moveTo)
+		if requeueAt == 0 {
+			return code
+		}
+		say(log, "[run-commit] requeued: back in line at #%d\n", requeueAt)
+		moveTo = requeueAt
+	}
+}
+
+// signalContext is cancelled by the next signal on sigs.
+func signalContext(sigs <-chan os.Signal) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		select {
+		case <-sigs:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
+}
+
+// ControlEnv names the variable that tells a run's hooks where its control
+// file is, so pre-commit can read the steps to skip.
+const ControlEnv = "COMMIT_QUEUE_CONTROL"
+
+// commitAttempt waits for a slot, moving to position moveTo first when it is
+// above zero, runs the commit, and frees the slot. When a stop ended the
+// commit and a requeue was asked for, it returns that position so the run
+// goes back in line; otherwise 0 and the exit code.
+func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, gitArgs, env []string, log io.Writer, moveTo int) (int, int) {
+	ctx, stop := signalContext(sigs)
 	defer stop()
-	caller := commitqueue.Caller{Name: name, Repo: repo.CommonDir}
+	caller := commitqueue.Caller{Name: ref.Name, Repo: ref.Repo}
 	slot, err := q.Acquire(ctx, caller,
 		func(position int) {
-			say(log, "[commit-queue] %s waiting, position %d of the line\n", name, position)
+			if moveTo > 0 && moveTo != position {
+				if err := q.Move(ref.Name, ref.Repo, moveTo); err == nil {
+					position = moveTo
+				}
+			}
+			say(log, "[commit-queue] %s waiting, position %d of the line\n", ref.Name, position)
 		},
 		func(r commitqueue.Reclaimed) { logReclaim(log, r) },
 	)
 	if err != nil {
-		say(log, "[commit-queue] %s gave up waiting: %v\n", name, err)
-		return signalExitCode(ctx, 1)
+		say(log, "[commit-queue] %s gave up waiting: %v\n", ref.Name, err)
+		return signalExitCode(ctx, 1), 0
 	}
-	say(log, "[commit-slot] %s holds slot-%d from %s\n", name, slot.Number, time.Unix(0, slot.StartedAt).Format("15:04:05"))
-	defer func() {
-		if _, err := q.Release(name, repo.CommonDir); err != nil {
-			say(log, "[commit-slot] %s could not release slot-%d: %v\n", name, slot.Number, err)
-			return
-		}
-		say(log, "[commit-slot] %s released slot-%d\n", name, slot.Number)
-	}()
+	say(log, "[commit-slot] %s holds slot-%d from %s\n", ref.Name, slot.Number, time.Unix(0, slot.StartedAt).Format("15:04:05"))
 
-	// Mark the commit as this run's, for `commit-queue require` in its hooks.
-	env = append(env, runMarkerEnv+"="+name)
-	return gitCommit(ctx, worktree, gitArgs, env, log)
+	code := gitCommit(ctx, worktree, gitArgs, env, log)
+
+	if _, err := q.Release(ref.Name, ref.Repo); err != nil {
+		say(log, "[commit-slot] %s could not release slot-%d: %v\n", ref.Name, slot.Number, err)
+	} else {
+		say(log, "[commit-slot] %s released slot-%d\n", ref.Name, slot.Number)
+	}
+	if ctx.Err() == nil {
+		return code, 0
+	}
+	requeueAt, err := q.TakeRequeue(ref)
+	if err != nil {
+		say(log, "[run-commit] could not read the requeue request: %v\n", err)
+		return code, 0
+	}
+	return code, requeueAt
 }
 
 // stopGrace is how long a stopped commit's processes get to exit after

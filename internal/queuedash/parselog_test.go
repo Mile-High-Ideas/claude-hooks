@@ -286,3 +286,39 @@ func TestParseLogIgnoresTheQueueWaitingLine(t *testing.T) {
 		t.Errorf("ParseLog = %+v, want %+v", log, want)
 	}
 }
+
+func TestParseLogStartsOverAfterARequeue(t *testing.T) {
+	log := ParseLog(strings.Join([]string{
+		"[run-commit] queued at 1796000000 pid 42 on main in /code/app",
+		"[run-commit] subject: feat: x",
+		"[commit-slot] x holds slot-1 from 10:00:00",
+		"  ▶ 10:00:01 Lint",
+		"  ✅ Lint (10:00:05, 4.0s)",
+		"  ▶ 10:00:05 Tests",
+		"[run-commit] stopped: ending the commit and its checks",
+		"[commit-slot] x released slot-1",
+		"[run-commit] requeued: back in line at #2",
+		"[commit-queue] x waiting, position 2 of the line",
+		"",
+	}, "\n"))
+
+	if log.Requeues != 1 {
+		t.Errorf("Requeues = %d, want 1", log.Requeues)
+	}
+	if log.Slot != nil || log.Released || len(log.Steps) != 0 {
+		t.Errorf("the cut-short attempt is still there: slot %v, released %v, steps %v", log.Slot, log.Released, log.Steps)
+	}
+	if log.Subject == nil || *log.Subject != "feat: x" || log.QueuedAtMs == nil {
+		t.Error("the run's own details should survive a requeue")
+	}
+
+	log = ParseLog(strings.Join([]string{
+		"[run-commit] requeued: back in line at #2",
+		"[commit-slot] x holds slot-2 from 10:05:00",
+		"  ▶ 10:05:01 Lint",
+		"",
+	}, "\n"))
+	if log.Slot == nil || log.Slot.Number != 2 || len(log.Steps) != 1 {
+		t.Errorf("the new attempt: slot %v, steps %v", log.Slot, log.Steps)
+	}
+}

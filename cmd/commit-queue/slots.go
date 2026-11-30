@@ -149,3 +149,41 @@ func stopRun(name string, out, errOut io.Writer) int {
 	say(out, "[commit-queue] stopping %s: it is leaving the line\n", name)
 	return 0
 }
+
+// requeueRun sends this repo's running run name back to the line at
+// position: its commit is aborted and rerun when it is served again.
+func requeueRun(name, position string, out, errOut io.Writer) int {
+	at, err := strconv.Atoi(position)
+	if err != nil || at < 1 {
+		say(errOut, "position must be a whole number from 1, got %q\n", position)
+		return 2
+	}
+	q, _, repo, err := openQueue(".", 0)
+	if err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	stopped, err := q.Requeue(commitqueue.RunRef{Name: name, Repo: repo.CommonDir}, at)
+	if err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	say(out, "[commit-queue] requeuing %s: its commit is being aborted, slot-%d freed, and it goes back in at #%d\n", name, stopped.Slot, at)
+	return 0
+}
+
+// swapRuns gives this repo's running run's slot to its waiting run.
+func swapRuns(running, waiting string, out, errOut io.Writer) int {
+	q, _, repo, err := openQueue(".", 0)
+	if err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	err = q.Swap(commitqueue.RunRef{Name: running, Repo: repo.CommonDir}, commitqueue.RunRef{Name: waiting, Repo: repo.CommonDir})
+	if err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	say(out, "[commit-queue] swapping: %s takes the slot %s frees; %s goes back in at #2\n", waiting, running, running)
+	return 0
+}

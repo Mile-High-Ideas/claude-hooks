@@ -53,6 +53,12 @@ func (d *Dashboard) stopRun(req stopRequest) error {
 	return nil
 }
 
+// queuedRef is the run req names, with its repository from the queue.
+func (d *Dashboard) queuedRef(req stopRequest) (commitqueue.RunRef, error) {
+	repo, err := d.queuedRepo(req)
+	return commitqueue.RunRef{Name: req.Name, Repo: repo}, err
+}
+
 // queuedRepo is the repository of the slot or ticket named by req.
 func (d *Dashboard) queuedRepo(req stopRequest) (string, error) {
 	snap, err := d.collector.queue.Snapshot()
@@ -75,9 +81,9 @@ func (d *Dashboard) queuedRepo(req stopRequest) (string, error) {
 // stopErrorStatus maps a Stop error to an HTTP status.
 func stopErrorStatus(err error) int {
 	switch {
-	case errors.Is(err, commitqueue.ErrNotQueued):
+	case errors.Is(err, commitqueue.ErrNotQueued), errors.Is(err, commitqueue.ErrNotWaiting):
 		return http.StatusNotFound
-	case errors.Is(err, commitqueue.ErrNotARunner):
+	case errors.Is(err, commitqueue.ErrNotRunning), errors.Is(err, commitqueue.ErrNotARunner):
 		return http.StatusConflict
 	default:
 		return http.StatusInternalServerError

@@ -75,9 +75,11 @@ type ParsedLog struct {
 	HeaderTooLong bool
 	Slot          *SlotLine
 	Released      bool
-	Steps         []ParsedStep
-	Commit        *CommitLine
-	LastLine      *string
+	// Requeues counts the times the run was sent back to the line.
+	Requeues int
+	Steps    []ParsedStep
+	Commit   *CommitLine
+	LastLine *string
 }
 
 // RunStep is one step of a run with absolute times.
@@ -101,23 +103,25 @@ type Run struct {
 	Name string `json:"name"`
 	// RepoKey and Repo identify the repository (commitqueue.RepoKey and
 	// RepoLabel). Empty for logs from the per-repo shell queue.
-	RepoKey        string    `json:"repoKey"`
-	Repo           string    `json:"repo"`
-	State          RunState  `json:"state"`
-	Branch         *string   `json:"branch"`
-	Worktree       *string   `json:"worktree"`
-	Subject        *string   `json:"subject"`
-	SHA            *string   `json:"sha"`
-	QueuedAt       *int64    `json:"queuedAt"`
-	Slot           *int      `json:"slot"`
-	SlotAcquiredAt *int64    `json:"slotAcquiredAt"`
-	FinishedAt     *int64    `json:"finishedAt"`
-	ExitCode       *int      `json:"exitCode"`
-	SlotWaitMs     *int64    `json:"slotWaitMs"`
-	RunMs          *int64    `json:"runMs"`
-	TotalMs        *int64    `json:"totalMs"`
-	Failure        *string   `json:"failure"`
-	Steps          []RunStep `json:"steps"`
+	RepoKey        string   `json:"repoKey"`
+	Repo           string   `json:"repo"`
+	State          RunState `json:"state"`
+	Branch         *string  `json:"branch"`
+	Worktree       *string  `json:"worktree"`
+	Subject        *string  `json:"subject"`
+	SHA            *string  `json:"sha"`
+	QueuedAt       *int64   `json:"queuedAt"`
+	Slot           *int     `json:"slot"`
+	SlotAcquiredAt *int64   `json:"slotAcquiredAt"`
+	FinishedAt     *int64   `json:"finishedAt"`
+	ExitCode       *int     `json:"exitCode"`
+	SlotWaitMs     *int64   `json:"slotWaitMs"`
+	RunMs          *int64   `json:"runMs"`
+	TotalMs        *int64   `json:"totalMs"`
+	Failure        *string  `json:"failure"`
+	// Requeues counts the times the run was sent back to the line.
+	Requeues int       `json:"requeues"`
+	Steps    []RunStep `json:"steps"`
 }
 
 // ExitInfo is a run's exit file: its code and when it was written.

@@ -51,6 +51,7 @@ var (
 	headerTooLongLine = jsPattern(`^\[run-commit\] commit header is \d+ characters`)
 	slotHeldLine      = jsPattern(`^\[commit-slot\] (\S+) holds slot-(\d+) from (\d{2}:\d{2}:\d{2})$`)
 	slotReleasedLine  = jsPattern(`^\[commit-slot\] (\S+) released slot-(\d+)$`)
+	requeuedLine      = jsPattern(`^\[run-commit\] requeued: back in line at #\d+$`)
 	stepStartLine     = jsPattern(`^\s*▶ (\d{2}:\d{2}:\d{2}) (.+?)\s*$`)
 	// The warning icon may or may not carry its emoji variation selector.
 	stepEndLine   = jsPattern(`^\s*(✅|❌|⚠\x{fe0f}?)\s+(.+?) \((\d{2}:\d{2}:\d{2}), ([^,)]+)(?:, ([^)]*))?\)(?:\s*\((\w+)\))?\s*$`)
@@ -120,6 +121,10 @@ func applyLine(log *ParsedLog, line string) {
 		log.HeaderTooLong = true
 		return
 	}
+	if requeuedLine.MatchString(line) {
+		startNewAttempt(log)
+		return
+	}
 	if m := slotHeldLine.FindStringSubmatch(line); m != nil {
 		applySlotHeld(log, m)
 		return
@@ -157,6 +162,18 @@ func applyQueued(log *ParsedLog, m []string) {
 	}
 	log.Branch = stringPtr(m[3])
 	log.Worktree = stringPtr(m[4])
+}
+
+// startNewAttempt forgets the attempt a requeue cut short: the run is back
+// in line and will run every step again, so its slot, steps and report
+// belong to the attempt to come.
+func startNewAttempt(log *ParsedLog) {
+	log.Requeues++
+	log.Slot = nil
+	log.Released = false
+	log.Steps = nil
+	log.ReportSlug = nil
+	log.Commit = nil
 }
 
 // applySlotHeld records "[commit-slot] <name> holds slot-<n> from HH:MM:SS".
