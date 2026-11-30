@@ -552,6 +552,185 @@
         gap: 5px;
         align-items: center;
       }
+      button.reports {
+        font: inherit;
+        font-size: 12.5px;
+        color: var(--accent);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 1px 9px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      button.reports:hover {
+        border-color: var(--accent);
+      }
+      button.reports:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+      button.reports.finding {
+        color: var(--fail);
+        background: var(--fail-bg);
+      }
+      .report-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+        margin-top: 8px;
+        font-size: 12.5px;
+      }
+      dialog#reports {
+        width: min(1200px, calc(100vw - 24px));
+        height: min(860px, calc(100vh - 24px));
+        max-width: none;
+        max-height: none;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+      }
+      dialog#reports[open] {
+        display: flex;
+        flex-direction: column;
+      }
+      dialog#reports::backdrop {
+        background: rgb(0 0 0 / 0.45);
+      }
+      .rv-head {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 12px;
+        align-items: baseline;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border);
+      }
+      .rv-head .name {
+        font-weight: 600;
+      }
+      .rv-head .rv-dir {
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--muted);
+        overflow-wrap: anywhere;
+        user-select: all;
+      }
+      .rv-head .rv-actions {
+        margin-left: auto;
+        display: inline-flex;
+        gap: 6px;
+      }
+      .rv-body {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: minmax(200px, 300px) 1fr;
+      }
+      .rv-nav {
+        overflow: auto;
+        border-right: 1px solid var(--border);
+        padding: 8px 0;
+        font-size: 12.5px;
+      }
+      .rv-group {
+        padding: 6px 12px 2px;
+        font-weight: 600;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .rv-nav button.rv-file {
+        display: flex;
+        width: 100%;
+        gap: 8px;
+        justify-content: space-between;
+        font: inherit;
+        text-align: left;
+        color: var(--text);
+        background: none;
+        border: 0;
+        padding: 3px 12px 3px 22px;
+        cursor: pointer;
+      }
+      .rv-nav button.rv-file .rv-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        direction: rtl;
+        text-align: left;
+      }
+      .rv-nav button.rv-file .rv-size {
+        color: var(--muted);
+        font-family: var(--mono);
+        flex: none;
+      }
+      .rv-nav button.rv-file:hover {
+        background: var(--surface-2);
+      }
+      .rv-nav button.rv-file[aria-current='true'] {
+        background: var(--run-bg);
+      }
+      .rv-view {
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+      }
+      .rv-view-head {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 12px;
+        align-items: baseline;
+        padding: 8px 14px;
+        border-bottom: 1px solid var(--border);
+        font-size: 12.5px;
+      }
+      .rv-view-head .mono {
+        overflow-wrap: anywhere;
+      }
+      .rv-view-head a {
+        color: var(--accent);
+      }
+      .rv-content {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+      }
+      .rv-content pre {
+        margin: 0;
+        padding: 10px 14px;
+        font: 12px/1.45 var(--mono);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .rv-content img,
+      .rv-content video {
+        display: block;
+        max-width: 100%;
+        margin: 12px auto;
+      }
+      .rv-content iframe {
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: #fff;
+      }
+      .rv-content .empty {
+        padding: 14px;
+      }
+      @media (max-width: 640px) {
+        .rv-body {
+          grid-template-columns: 1fr;
+          grid-template-rows: minmax(120px, 35%) 1fr;
+        }
+        .rv-nav {
+          border-right: 0;
+          border-bottom: 1px solid var(--border);
+        }
+      }
       @media (max-width: 640px) {
         .hide-sm {
           display: none;
@@ -606,6 +785,23 @@
       <h2>Slowest runs <span class="count">time in slot</span></h2>
       <div id="slowest"></div>
     </main>
+    <dialog id="reports" aria-labelledby="rv-title">
+      <div class="rv-head">
+        <span class="name" id="rv-title"></span>
+        <span class="rv-dir" id="rv-dir"></span>
+        <span class="rv-actions">
+          <button type="button" class="reports" id="rv-refresh">Refresh</button>
+          <button type="button" class="reports" id="rv-close">Close</button>
+        </span>
+      </div>
+      <div class="rv-body">
+        <nav class="rv-nav" id="rv-nav" aria-label="Report files"></nav>
+        <section class="rv-view">
+          <div class="rv-view-head" id="rv-view-head"></div>
+          <div class="rv-content" id="rv-content"></div>
+        </section>
+      </div>
+    </dialog>
     <script>
       'use strict';
 
@@ -783,6 +979,7 @@
       ${failing ? '<span class="badge bad">a step failed</span>' : ''}
       ${run.requeues ? `<span class="badge tag">requeued${run.requeues > 1 ? ` ×${run.requeues}` : ''}</span>` : ''}
       <span class="card-actions">
+        ${reportsButton(run)}
         ${actionButton(run, 'requeue', 'Back in line', 'Abort this commit and put it back in line at #2; it reruns when served')}
         ${stopButton(run, 'Stop', 'Abort this commit and free its slot')}
       </span>
@@ -1116,8 +1313,8 @@
             const open = expanded.has(r.id);
             const detailId = `timeline-${i}`;
             const detail = open
-              ? `<tr id="${detailId}"><td class="detail" colspan="9">${r.subject ? esc(r.subject) : ''}
-          ${r.sha ? `<span class="mono muted"> ${esc(r.sha)}</span>` : ''}${timeline(r, null)}</td></tr>`
+              ? `<tr id="${detailId}"><td class="detail" colspan="10">${r.subject ? esc(r.subject) : ''}
+          ${r.sha ? `<span class="mono muted"> ${esc(r.sha)}</span>` : ''}${reportChips(r)}${timeline(r, null)}</td></tr>`
               : '';
             return `<tr>
       <td><button type="button" class="toggle" data-id="${esc(r.id)}" aria-expanded="${open}" aria-controls="${detailId}">${esc(r.name)}</button></td>
@@ -1125,13 +1322,13 @@
       <td>${exitBadge(r.exitCode)}</td><td class="num">${clock(r.finishedAt)}</td>
       <td class="num">${dur(r.runMs)}</td><td class="hide-sm">${esc(r.testMode ?? '')}</td>
       <td class="num hide-sm">${dur(r.slotWaitMs)}</td>
-      <td class="hide-sm">${esc(r.failure ?? '')}</td></tr>${detail}`;
+      <td class="hide-sm">${esc(r.failure ?? '')}</td><td>${reportsButton(r)}</td></tr>${detail}`;
           })
           .join('');
         $('recent').innerHTML = `<div class="table-wrap"><table>
     <thead><tr><th>Name</th><th class="hide-sm">Repo</th><th class="hide-sm">Branch</th><th>Exit</th><th class="num">Finished</th>
     <th class="num">In slot</th><th class="hide-sm">Tests</th><th class="num hide-sm">Waited</th>
-    <th class="hide-sm">Failure</th></tr></thead>
+    <th class="hide-sm">Failure</th><th>Reports</th></tr></thead>
     <tbody>${rows}</tbody></table></div>`;
         // The table is rebuilt on every poll; keep keyboard focus where it was.
         // preventScroll: a plain focus() scrolls the button into view, which
@@ -1375,9 +1572,191 @@
         if (!button) return;
         const id = button.dataset.id;
         if (expanded.has(id)) expanded.delete(id);
-        else expanded.add(id);
+        else {
+          expanded.add(id);
+          const run = latest?.recent.find((r) => r.id === id);
+          if (run?.reportDir) loadListing(id).then(() => latest && renderRecent(latest));
+        }
         if (latest) renderRecent(latest);
       });
+
+
+      // ── Report viewer ────────────────────────────────────────────────
+      // A run's analysis-reports folder: findings and full reports for each
+      // check, and the artifacts a failed e2e suite left (screenshots).
+      const TEXT_TAIL_BYTES = 1 << 20;
+      const listings = new Map();
+      const viewer = { id: null, name: '', path: null, listing: null, seq: 0 };
+
+      function reportsButton(run) {
+        if (!run.reportDir) return '';
+        return `<button type="button" class="reports" data-id="${esc(run.id)}" data-name="${esc(run.name)}"
+          title="Findings, full reports and e2e artifacts of this run"
+          aria-label="Reports of ${esc(run.name)}">Reports</button>`;
+      }
+
+      // An expanded finished run lists the checks that wrote findings.
+      function reportChips(run) {
+        if (!run.reportDir) return '';
+        const listing = listings.get(run.id);
+        if (!listing) return '<div class="report-chips muted">Loading reports…</div>';
+        if (!listing.exists)
+          return '<div class="report-chips muted">Report folder is gone (worktree removed or cleaned).</div>';
+        const found = listing.groups.filter((g) => g.findings);
+        const chips = found
+          .map(
+            (g) => `<button type="button" class="reports finding" data-id="${esc(run.id)}"
+          data-name="${esc(run.name)}" data-path="${esc(g.files[0].path)}">${esc(g.name)}</button>`,
+          )
+          .join('');
+        return `<div class="report-chips"><span class="muted">${found.length ? 'Findings:' : 'No check wrote findings.'}</span>${chips}</div>`;
+      }
+
+      async function loadListing(id) {
+        const response = await fetch(`/api/runs/reports?id=${encodeURIComponent(id)}`, {
+          cache: 'no-store',
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+        const listing = await response.json();
+        listings.set(id, listing);
+        return listing;
+      }
+
+      function fileURL(id, path) {
+        return `/reports/${encodeURIComponent(id)}/${path.split('/').map(encodeURIComponent).join('/')}`;
+      }
+
+      function size(bytes) {
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1 << 20) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1 << 20)).toFixed(1)} MB`;
+      }
+
+      function allFiles(listing) {
+        return listing.groups.flatMap((g) => g.files);
+      }
+
+      async function openReports(id, name, path) {
+        Object.assign(viewer, { id, name, path: path ?? null, listing: null });
+        $('rv-title').textContent = `Reports · ${name}`;
+        $('rv-dir').textContent = '';
+        $('rv-nav').innerHTML = '<div class="empty">Loading…</div>';
+        $('rv-view-head').innerHTML = '';
+        $('rv-content').innerHTML = '';
+        if (!$('reports').open) $('reports').showModal();
+        await refreshReports();
+      }
+
+      async function refreshReports() {
+        const id = viewer.id;
+        try {
+          const listing = await loadListing(id);
+          if (viewer.id !== id) return;
+          viewer.listing = listing;
+        } catch (error) {
+          $('rv-nav').innerHTML = `<div class="empty error">${esc(error.message)}</div>`;
+          return;
+        }
+        const listing = viewer.listing;
+        $('rv-dir').textContent = listing.dir ?? '';
+        if (!listing.exists) {
+          $('rv-nav').innerHTML = '';
+          $('rv-content').innerHTML =
+            '<div class="empty">This run\'s report folder no longer exists: its worktree was removed or its reports cleaned.</div>';
+          return;
+        }
+        const files = allFiles(listing);
+        if (!files.some((f) => f.path === viewer.path)) {
+          const first = listing.groups.find((g) => g.findings) ?? listing.groups[0];
+          viewer.path = first?.files[0]?.path ?? null;
+        }
+        renderNav();
+        if (viewer.path) showFile(files.find((f) => f.path === viewer.path));
+        else $('rv-content').innerHTML = '<div class="empty">The report folder is empty.</div>';
+      }
+
+      function renderNav() {
+        const listing = viewer.listing;
+        $('rv-nav').innerHTML =
+          listing.groups
+            .map(
+              (g) => `<div class="rv-group">${g.findings ? '<i class="dot failed" title="wrote findings"></i>' : '<i class="dot passed"></i>'}${esc(g.name)}</div>
+        ${g.files
+          .map((f) => {
+            const rel = f.path.startsWith(`${g.name}/`) ? f.path.slice(g.name.length + 1) : f.path;
+            return `<button type="button" class="rv-file" data-path="${esc(f.path)}" title="${esc(f.path)}"
+              aria-current="${f.path === viewer.path}"><span class="rv-name">${esc(rel)}</span><span class="rv-size">${size(f.size)}</span></button>`;
+          })
+          .join('')}`,
+            )
+            .join('') +
+          (listing.truncated ? '<div class="empty">Only the first 2000 files are listed.</div>' : '');
+      }
+
+      // Terminal colors and hyperlinks (Maestro, Playwright) as plain text.
+      function stripAnsi(text) {
+        return text
+          .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
+          .replace(/\x1b\[[0-?]*[ -\/]*[@-~]/g, '');
+      }
+
+      async function showFile(file) {
+        const seq = ++viewer.seq;
+        viewer.path = file.path;
+        for (const b of $('rv-nav').querySelectorAll('button.rv-file')) {
+          b.setAttribute('aria-current', String(b.dataset.path === file.path));
+        }
+        const url = fileURL(viewer.id, file.path);
+        const tail = file.kind === 'text' && file.size > TEXT_TAIL_BYTES;
+        $('rv-view-head').innerHTML = `<span class="mono">${esc(file.path)}</span>
+          <span class="muted">${size(file.size)}${tail ? ` · showing the last ${size(TEXT_TAIL_BYTES)}` : ''}</span>
+          <a href="${esc(url)}" target="_blank" rel="noopener">Open in new tab</a>`;
+        const content = $('rv-content');
+        if (file.kind === 'image') {
+          content.innerHTML = `<img src="${esc(url)}" alt="${esc(file.path)}" />`;
+        } else if (file.kind === 'video') {
+          content.innerHTML = `<video src="${esc(url)}" controls></video>`;
+        } else if (file.kind === 'html') {
+          content.innerHTML = `<iframe src="${esc(url)}" sandbox="allow-scripts allow-popups" title="${esc(file.path)}"></iframe>`;
+        } else if (file.kind === 'text') {
+          content.innerHTML = '<div class="empty">Loading…</div>';
+          try {
+            const response = await fetch(url, {
+              cache: 'no-store',
+              headers: tail ? { Range: `bytes=-${TEXT_TAIL_BYTES}` } : {},
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const text = await response.text();
+            if (seq !== viewer.seq) return;
+            const pre = document.createElement('pre');
+            pre.textContent = stripAnsi(text);
+            content.replaceChildren(pre);
+            // Failures summarize at the end of a run's output.
+            if (tail) content.scrollTop = content.scrollHeight;
+          } catch (error) {
+            if (seq === viewer.seq)
+              content.innerHTML = `<div class="empty error">Could not read the file (${esc(error.message)}).</div>`;
+          }
+        } else {
+          content.innerHTML = `<div class="empty">No preview for this file. <a href="${esc(url)}" download>Download it</a>.</div>`;
+        }
+      }
+
+      document.addEventListener('click', (event) => {
+        const button = event.target.closest('button.reports[data-id]');
+        if (!button) return;
+        openReports(button.dataset.id, button.dataset.name, button.dataset.path);
+      });
+
+      $('rv-nav').addEventListener('click', (event) => {
+        const button = event.target.closest('button.rv-file');
+        if (!button || !viewer.listing) return;
+        const file = allFiles(viewer.listing).find((f) => f.path === button.dataset.path);
+        if (file) showFile(file);
+      });
+
+      $('rv-refresh').addEventListener('click', () => viewer.id && refreshReports());
+      $('rv-close').addEventListener('click', () => $('reports').close());
 
       // Start from the server's --window, adding it to the list when it is
       // not one of the presets; a choice saved in this browser still wins.

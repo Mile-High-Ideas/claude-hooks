@@ -54,9 +54,10 @@ var (
 	requeuedLine      = jsPattern(`^\[run-commit\] requeued: back in line at #\d+$`)
 	stepStartLine     = jsPattern(`^\s*▶ (\d{2}:\d{2}:\d{2}) (.+?)\s*$`)
 	// The warning icon may or may not carry its emoji variation selector.
-	stepEndLine   = jsPattern(`^\s*(✅|❌|⚠\x{fe0f}?)\s+(.+?) \((\d{2}:\d{2}:\d{2}), ([^,)]+)(?:, ([^)]*))?\)(?:\s*\((\w+)\))?\s*$`)
-	reportDirLine = jsPattern(`Reports will be written to: analysis-reports/(.+)_\d{8}_\d{6}/?$`)
-	commitLine    = jsPattern(`^\[(\S+) ([0-9a-f]{7,40})\] (.*)$`)
+	stepEndLine    = jsPattern(`^\s*(✅|❌|⚠\x{fe0f}?)\s+(.+?) \((\d{2}:\d{2}:\d{2}), ([^,)]+)(?:, ([^)]*))?\)(?:\s*\((\w+)\))?\s*$`)
+	reportDirLine  = jsPattern(`Reports will be written to: analysis-reports/(.+)_\d{8}_\d{6}/?$`)
+	reportPathLine = jsPattern(`Reports will be written to: (\S.*?)/?$`)
+	commitLine     = jsPattern(`^\[(\S+) ([0-9a-f]{7,40})\] (.*)$`)
 )
 
 // isJSSpace reports whether r is whitespace to JavaScript's String.trim.
@@ -141,8 +142,11 @@ func applyLine(log *ParsedLog, line string) {
 		endStep(log, m)
 		return
 	}
-	if m := reportDirLine.FindStringSubmatch(line); m != nil {
-		log.ReportSlug = stringPtr(m[1])
+	if m := reportPathLine.FindStringSubmatch(line); m != nil {
+		log.ReportPath = stringPtr(m[1])
+		if slug := reportDirLine.FindStringSubmatch(line); slug != nil {
+			log.ReportSlug = stringPtr(slug[1])
+		}
 		return
 	}
 	if m := commitLine.FindStringSubmatch(line); m != nil {
@@ -173,6 +177,7 @@ func startNewAttempt(log *ParsedLog) {
 	log.Released = false
 	log.Steps = nil
 	log.ReportSlug = nil
+	log.ReportPath = nil
 	log.Commit = nil
 }
 

@@ -148,3 +148,11 @@ func finishedAtOrZero(r Run) int64 {
 	}
 	return *r.FinishedAt
 }
+
+// Get returns the stored run with id.
+func (h *History) Get(id string) (Run, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	run, ok := h.runs[id]
+	return run, ok
+}

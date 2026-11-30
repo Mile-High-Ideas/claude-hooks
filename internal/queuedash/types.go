@@ -66,10 +66,13 @@ type CommitLine struct {
 
 // ParsedLog is everything a run log says, before times are resolved.
 type ParsedLog struct {
-	QueuedAtMs    *int64
-	PID           *int
-	Branch        *string
-	ReportSlug    *string
+	QueuedAtMs *int64
+	PID        *int
+	Branch     *string
+	ReportSlug *string
+	// ReportPath is the report folder the pre-commit run announced, as it
+	// printed it: relative to the worktree, or absolute.
+	ReportPath    *string
 	Worktree      *string
 	Subject       *string
 	HeaderTooLong bool
@@ -103,22 +106,25 @@ type Run struct {
 	Name string `json:"name"`
 	// RepoKey and Repo identify the repository (commitqueue.RepoKey and
 	// RepoLabel). Empty for logs from the per-repo shell queue.
-	RepoKey        string   `json:"repoKey"`
-	Repo           string   `json:"repo"`
-	State          RunState `json:"state"`
-	Branch         *string  `json:"branch"`
-	Worktree       *string  `json:"worktree"`
-	Subject        *string  `json:"subject"`
-	SHA            *string  `json:"sha"`
-	QueuedAt       *int64   `json:"queuedAt"`
-	Slot           *int     `json:"slot"`
-	SlotAcquiredAt *int64   `json:"slotAcquiredAt"`
-	FinishedAt     *int64   `json:"finishedAt"`
-	ExitCode       *int     `json:"exitCode"`
-	SlotWaitMs     *int64   `json:"slotWaitMs"`
-	RunMs          *int64   `json:"runMs"`
-	TotalMs        *int64   `json:"totalMs"`
-	Failure        *string  `json:"failure"`
+	RepoKey  string   `json:"repoKey"`
+	Repo     string   `json:"repo"`
+	State    RunState `json:"state"`
+	Branch   *string  `json:"branch"`
+	Worktree *string  `json:"worktree"`
+	// ReportDir is the absolute path of the run's analysis-reports folder,
+	// when the log names one the dashboard can place.
+	ReportDir      *string `json:"reportDir"`
+	Subject        *string `json:"subject"`
+	SHA            *string `json:"sha"`
+	QueuedAt       *int64  `json:"queuedAt"`
+	Slot           *int    `json:"slot"`
+	SlotAcquiredAt *int64  `json:"slotAcquiredAt"`
+	FinishedAt     *int64  `json:"finishedAt"`
+	ExitCode       *int    `json:"exitCode"`
+	SlotWaitMs     *int64  `json:"slotWaitMs"`
+	RunMs          *int64  `json:"runMs"`
+	TotalMs        *int64  `json:"totalMs"`
+	Failure        *string `json:"failure"`
 	// Requeues counts the times the run was sent back to the line.
 	Requeues int `json:"requeues"`
 	// SkipRequested lists the steps someone asked this unfinished run to

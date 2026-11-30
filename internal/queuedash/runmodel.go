@@ -1,6 +1,7 @@
 package queuedash
 
 import (
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -48,6 +49,7 @@ func BuildRun(in RunInput) Run {
 		State:          stateOf(parsed, in),
 		Branch:         firstString(parsed.Branch, parsed.ReportSlug),
 		Worktree:       parsed.Worktree,
+		ReportDir:      reportDirOf(parsed),
 		Subject:        parsed.Subject,
 		SHA:            commitSHA(parsed.Commit),
 		QueuedAt:       queuedAt,
@@ -62,6 +64,21 @@ func BuildRun(in RunInput) Run {
 		Requeues:       parsed.Requeues,
 		Steps:          steps,
 	}
+}
+
+// reportDirOf places the announced report folder: an absolute path as it
+// is, a relative one under the worktree the pre-commit run started in.
+func reportDirOf(parsed ParsedLog) *string {
+	if parsed.ReportPath == nil {
+		return nil
+	}
+	if filepath.IsAbs(*parsed.ReportPath) {
+		return stringPtr(filepath.Clean(*parsed.ReportPath))
+	}
+	if parsed.Worktree == nil || !filepath.IsAbs(*parsed.Worktree) {
+		return nil
+	}
+	return stringPtr(filepath.Join(*parsed.Worktree, *parsed.ReportPath))
 }
 
 // runID keys a run by its name and its first known instant, so a name
