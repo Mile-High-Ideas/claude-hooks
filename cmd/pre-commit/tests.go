@@ -1,7 +1,10 @@
 package main
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
@@ -21,9 +24,26 @@ type TestRunContext struct {
 	Env            map[string]string // Environment variables for commands
 }
 
-// runCapturedTestCommand runs one app's test command and returns its
-// combined output. Tests replace it so they never spawn a real suite.
-var runCapturedTestCommand = runCommandCapturedWithEnv
+// runCapturedTestCommand runs one app's test command as the step named
+// step and returns its combined output. Tests replace it so they never
+// spawn a real suite.
+var runCapturedTestCommand = runStepCapturedWithEnv
+
+// runStepCapturedWithEnv runs a command with extra env as step, in its own
+// tracked process group, so a skip or a stop can end it and its workers.
+func runStepCapturedWithEnv(step string, env map[string]string, name string, args ...string) (string, error) {
+	cmd := exec.Command(name, args...)
+	if errors.Is(cmd.Err, exec.ErrDot) {
+		cmd.Err = nil
+	}
+	if len(env) > 0 {
+		cmd.Env = os.Environ()
+		for key, value := range env {
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+	}
+	return steps.runCaptured(step, cmd)
+}
 
 // appTestResult is the outcome of one app's test suite in compact mode.
 type appTestResult struct {
@@ -136,9 +156,15 @@ func runAppTestsCompact(ctx TestRunContext, pm, appName string, appConfig AppCon
 	// Per-app start line so each app's run shows up live in compact mode
 	// instead of disappearing into the long Tests phase.
 	appCheck := "Tests " + appName
-	printStart(appCheck)
+	if !beginStep(os.Stdout, appCheck) {
+		return appTestResult{app: appName}
+	}
 
-	output, err := runCapturedTestCommand(ctx.Env, pm, args...)
+	output, err := runCapturedTestCommand(appCheck, ctx.Env, pm, args...)
+	if errors.Is(err, errStepSkipped) {
+		printStatus(appCheck, true, "skipped")
+		return appTestResult{app: appName, output: output}
+	}
 
 	// Retry policy: TestConfig.Retries gives every failed run a
 	// chance to recover from environmental flake. Files listed in
@@ -152,7 +178,7 @@ func runAppTestsCompact(ctx TestRunContext, pm, appName string, appConfig AppCon
 	retryAttempts := 0
 	for err != nil && retryAttempts < retries {
 		retryAttempts++
-		output, err = runCapturedTestCommand(ctx.Env, pm, args...)
+		output, err = runCapturedTestCommand(appCheck, ctx.Env, pm, args...)
 	}
 
 	writeTestReport(appName, output, err, reportDir)
@@ -217,7 +243,9 @@ func runTestsVerbose(ctx TestRunContext, pm string, appNames []string, apps map[
 		appConfig := apps[appName]
 		args := testCommandArgs(appConfig)
 		appCheck := "Tests " + appName
-		printStart(appCheck)
+		if !beginStep(os.Stdout, appCheck) {
+			continue
+		}
 
 		fmt.Printf("\nRunning %s tests (command: %s)...\n", appName, args[2])
 		err := runCommandWithEnv(ctx.Env, pm, args...)

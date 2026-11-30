@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -185,5 +186,26 @@ func swapRuns(running, waiting string, out, errOut io.Writer) int {
 		return 1
 	}
 	say(out, "[commit-queue] swapping: %s takes the slot %s frees; %s goes back in at #2\n", waiting, running, running)
+	return 0
+}
+
+// skipSteps asks this repo's queued run name to skip steps. It refuses an
+// agent's shell: skipping a check is the person's call, as `--skip` and
+// `--no-verify` are, and an agent must ask them instead.
+func skipSteps(name string, stepNames []string, out, errOut io.Writer) int {
+	if isAgentShell() {
+		say(errOut, "commit-queue skip refused: an agent may not skip a run's checks. Ask the person to skip %s from their own terminal or the dashboard.\n", strings.Join(stepNames, ", "))
+		return 1
+	}
+	q, _, repo, err := openQueue(".", 0)
+	if err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	if err := q.Skip(commitqueue.RunRef{Name: name, Repo: repo.CommonDir}, stepNames...); err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	say(out, "[commit-queue] %s will skip: %s\n", name, strings.Join(stepNames, ", "))
 	return 0
 }

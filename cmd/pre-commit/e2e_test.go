@@ -53,7 +53,7 @@ func TestE2ESuitesToRun(t *testing.T) {
 
 func TestRunWithTimeoutPassesEnvAndDir(t *testing.T) {
 	dir := t.TempDir()
-	output, err := runWithTimeout(dir, map[string]string{"E2E_GREETING": "hello"}, 10*time.Second,
+	output, err := runWithTimeout("", dir, map[string]string{"E2E_GREETING": "hello"}, 10*time.Second,
 		"sh", "-c", `echo "$E2E_GREETING from $(basename "$PWD")"`)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -67,7 +67,7 @@ func TestRunWithTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "child-survived")
 	start := time.Now()
 	// The child outlives its parent shell unless the whole group is killed.
-	_, err := runWithTimeout("", nil, 500*time.Millisecond,
+	_, err := runWithTimeout("", "", nil, 500*time.Millisecond,
 		"sh", "-c", "(sleep 2; touch "+marker+") & sleep 30")
 
 	if err == nil || !strings.Contains(err.Error(), "timed out") {

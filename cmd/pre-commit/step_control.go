@@ -1,0 +1,228 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/milehighideas/claude-hooks/internal/commitqueue"
+)
+
+// ControlEnv names the variable commit-queue sets to this run's control
+// file, which lists the steps someone asked to skip.
+const ControlEnv = "COMMIT_QUEUE_CONTROL"
+
+// stepControl knows which steps this run was asked to skip, and which
+// process groups each running step has started, so a skip that arrives
+// mid-step can end it and a stop can end them all.
+type stepControl struct {
+	path string
+	// refresh is how stale the cached skip list may be.
+	refresh time.Duration
+	// grace is how long a skipped step's processes get after SIGTERM.
+	grace time.Duration
+
+	mu      sync.Mutex
+	readAt  time.Time
+	skip    []string
+	running map[string][]*exec.Cmd
+	skipped map[string]bool
+}
+
+func newStepControl(path string) *stepControl {
+	return &stepControl{
+		path:    path,
+		refresh: time.Second,
+		grace:   3 * time.Second,
+		running: map[string][]*exec.Cmd{},
+		skipped: map[string]bool{},
+	}
+}
+
+// steps is this process's step control, from the commit queue's handoff.
+var steps = newStepControl(os.Getenv(ControlEnv))
+
+// skipRequested reports whether step, or a group it belongs to ("Tests"
+// for "Tests web"), is on the skip list.
+func (c *stepControl) skipRequested(step string) bool {
+	for _, name := range c.skipList() {
+		if step == name || strings.HasPrefix(step, name+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+// skipList returns the skip list, reread at most once per refresh.
+func (c *stepControl) skipList() []string {
+	if c.path == "" {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if time.Since(c.readAt) >= c.refresh {
+		if ctl, err := commitqueue.ReadControlFile(c.path); err == nil {
+			c.skip = ctl.Skip
+		}
+		c.readAt = time.Now()
+	}
+	return c.skip
+}
+
+// beginStep announces step on w, or when it was asked to be skipped,
+// prints it as skipped and returns false so the caller does no work.
+func beginStep(w io.Writer, step string) bool {
+	printStartTo(w, step)
+	if !steps.skipRequested(step) {
+		return true
+	}
+	printStatusTo(w, step, true, "skipped")
+	if !compactMode() {
+		_, _ = fmt.Fprintf(w, "   ⏩ %s skipped on request (commit-queue skip)\n", step)
+	}
+	return false
+}
+
+// errStepSkipped is returned for a step whose processes were ended because
+// someone asked to skip it while it ran.
+var errStepSkipped = errors.New("skipped on request")
+
+// runCaptured runs cmd for step in its own process group, tracked so a skip
+// or a stop can end the whole group, and returns its combined output. A
+// skip mid-run returns errStepSkipped.
+func (c *stepControl) runCaptured(step string, cmd *exec.Cmd) (string, error) {
+	var output bytes.Buffer
+	cmd.Stdout = &output
+	cmd.Stderr = &output
+	startInOwnProcessGroup(cmd)
+	if err := cmd.Start(); err != nil {
+		return "", err
+	}
+	untrack := c.track(step, cmd)
+	err := cmd.Wait()
+	untrack()
+	if c.wasSkipped(step) {
+		return stripANSI(output.String()), errStepSkipped
+	}
+	return stripANSI(output.String()), err
+}
+
+// track records cmd as running for step until the returned func is called.
+func (c *stepControl) track(step string, cmd *exec.Cmd) func() {
+	c.mu.Lock()
+	c.running[step] = append(c.running[step], cmd)
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		cmds := c.running[step]
+		for i, other := range cmds {
+			if other == cmd {
+				c.running[step] = append(cmds[:i], cmds[i+1:]...)
+				break
+			}
+		}
+		if len(c.running[step]) == 0 {
+			delete(c.running, step)
+		}
+	}
+}
+
+// wasSkipped reports whether step was ended by a skip.
+func (c *stepControl) wasSkipped(step string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.skipped[step]
+}
+
+// endSkippedSteps ends every running step now on the skip list: SIGTERM to
+// its process groups, then SIGKILL after grace.
+func (c *stepControl) endSkippedSteps() {
+	var ending []*exec.Cmd
+	c.mu.Lock()
+	for step, cmds := range c.running {
+		if c.skipped[step] {
+			continue
+		}
+		c.mu.Unlock()
+		requested := c.skipRequested(step)
+		c.mu.Lock()
+		if requested {
+			c.skipped[step] = true
+			ending = append(ending, cmds...)
+		}
+	}
+	c.mu.Unlock()
+	c.endGroups(ending)
+}
+
+// endGroups sends each group SIGTERM, and SIGKILL after grace.
+func (c *stepControl) endGroups(cmds []*exec.Cmd) {
+	if len(cmds) == 0 {
+		return
+	}
+	for _, cmd := range cmds {
+		_ = terminateProcessGroup(cmd)
+	}
+	go func() {
+		time.Sleep(c.grace)
+		for _, cmd := range cmds {
+			_ = killProcessGroup(cmd)
+		}
+	}()
+}
+
+// killAll kills every tracked process group, for a pre-commit run that is
+// itself being stopped: groups of their own do not get the signal that
+// stopped it.
+func (c *stepControl) killAll() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, cmds := range c.running {
+		for _, cmd := range cmds {
+			_ = killProcessGroup(cmd)
+		}
+	}
+}
+
+// watch ends skipped steps as skips arrive, every refresh, until done
+// closes. It does nothing when no control file was handed over.
+func (c *stepControl) watch(done <-chan struct{}) {
+	if c.path == "" {
+		return
+	}
+	ticker := time.NewTicker(c.refresh)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-done:
+			return
+		case <-ticker.C:
+			c.endSkippedSteps()
+		}
+	}
+}
+
+// stopTrackedGroupsOnSignal makes SIGINT and SIGTERM end every tracked
+// process group before this process exits with the conventional code.
+func stopTrackedGroupsOnSignal() {
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		sig := <-sigs
+		steps.killAll()
+		code := 130
+		if sig == syscall.SIGTERM {
+			code = 143
+		}
+		os.Exit(code)
+	}()
+}

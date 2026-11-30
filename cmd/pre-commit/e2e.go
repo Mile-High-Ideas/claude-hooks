@@ -212,6 +212,15 @@ func runOrSkipSuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) e
 	if !compactMode() {
 		_, _ = fmt.Fprint(w, output)
 	}
+	if errors.Is(err, errStepSkipped) {
+		// beginStep printed the status when the skip came before the
+		// start; a skip mid-run still needs one.
+		if output != "" || steps.wasSkipped(e2eStepName(suite)) {
+			printStatusTo(w, e2eStepName(suite), true, "skipped")
+		}
+		_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.Name, "Skipped on request (commit-queue skip).", false)
+		return nil
+	}
 	printStatusTo(w, e2eStepName(suite), err == nil, "")
 	report := output
 	if err != nil {
@@ -249,7 +258,9 @@ func runE2ESuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) (str
 		return "", err
 	}
 	defer func() { _ = lock.Close() }()
-	printStartTo(w, e2eStepName(suite))
+	if !beginStep(w, e2eStepName(suite)) {
+		return "", errStepSkipped
+	}
 
 	extra := map[string]string{}
 	if config.Slots > 0 {
@@ -262,7 +273,7 @@ func runE2ESuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) (str
 	if timeout <= 0 {
 		timeout = defaultE2ETimeoutSeconds * time.Second
 	}
-	return runWithTimeout(suite.Dir, withEnv(suite.Env, extra), timeout, suite.Command, suite.Args...)
+	return runWithTimeout(e2eStepName(suite), suite.Dir, withEnv(suite.Env, extra), timeout, suite.Command, suite.Args...)
 }
 
 // withEnv returns a copy of env with extra added over it.
@@ -280,7 +291,10 @@ func withEnv(env, extra map[string]string) map[string]string {
 // runWithTimeout runs a command in dir with extra env, capturing its output.
 // Past the timeout it kills the command's whole process group, so servers the
 // command started (a dev server, a database) do not outlive it.
-func runWithTimeout(dir string, env map[string]string, timeout time.Duration, name string, args ...string) (string, error) {
+//
+// When step is set, the group is tracked under it, so a skip that arrives
+// while it runs ends it and returns errStepSkipped.
+func runWithTimeout(step, dir string, env map[string]string, timeout time.Duration, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
 	if errors.Is(cmd.Err, exec.ErrDot) {
 		cmd.Err = nil
@@ -300,11 +314,17 @@ func runWithTimeout(dir string, env map[string]string, timeout time.Duration, na
 	if err := cmd.Start(); err != nil {
 		return "", fmt.Errorf("start %s: %w", name, err)
 	}
+	if step != "" {
+		defer steps.track(step, cmd)()
+	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 
 	select {
 	case err := <-done:
+		if step != "" && steps.wasSkipped(step) {
+			return stripANSI(output.String()), errStepSkipped
+		}
 		return stripANSI(output.String()), err
 	case <-time.After(timeout):
 		killErr := killProcessGroup(cmd)

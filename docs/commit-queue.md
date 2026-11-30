@@ -1,8 +1,8 @@
 # commit-queue
 
 Runs `git commit` through a queue so that at most N pre-commit suites run on
-a machine at once, and serves waiting commits strictly in the order they
-arrived.
+a machine at once, and serves waiting commits in the order they arrived,
+unless someone reorders the line.
 
 It exists for machines where several agents commit in parallel worktrees. A
 full pre-commit suite (lint, typecheck, every app's tests) can occupy most of
@@ -48,6 +48,52 @@ commit-queue require || exit 1
 
 An agent that needs a merge commit runs `git merge --no-commit <ref>`, resolves and stages, then finishes it through `commit-queue run`.
 
+## Taking charge of the line
+
+Every action here works from the CLI (run it in the repo's checkout or a
+worktree of it) and from the dashboard, and both call the same code.
+
+```bash
+commit-queue bump issue-12            # make a waiting run next
+commit-queue move issue-12 3          # put it at #3 (1 is next)
+commit-queue stop issue-12            # abort a running commit, or leave the line
+commit-queue requeue issue-12         # abort a running commit and put it back at #2
+commit-queue requeue issue-12 1       # ... or at any position; it reruns when served
+commit-queue swap issue-12 hotfix-3   # hotfix-3 takes issue-12's slot; issue-12 goes to #2
+commit-queue skip issue-12 "Tests mobile" "End-to-end tests"
+```
+
+- **Reorder.** A waiter's place comes from its ticket's `queuedAt`, which
+  every waiter sorts by, older binaries included. A reorder hands the
+  existing values out again in the new order, and `enqueuedAt` keeps each
+  run's real arrival, so wait times stay true.
+- **Stop.** The runner gets SIGTERM. It ends the commit's whole process
+  group (SIGTERM, then SIGKILL after 10s), so a check's servers and workers
+  do not outlive it, frees the slot and writes exit code 130. Only a
+  `commit-queue` process is signalled: a slot taken with `acquire` belongs
+  to a shell, and is refused (use `release`).
+- **Requeue and swap.** As stop, but the runner goes back in line and runs
+  the commit again from the start when served. The log shows
+  `[run-commit] requeued: back in line at #N`, and the dashboard starts the
+  run's card over. A runner older than this feature just stops.
+- **Skip.** Steps are matched by the names on the dashboard: `Tests mobile`,
+  or a group, `Tests`, for every step under it. A step that has not started
+  prints as skipped and never runs. A test suite or e2e suite that is
+  running is ended and reported as skipped, not failed; other steps can only
+  be skipped before they start, since ending a formatter mid-write would
+  leave half-written files staged. The CLI refuses an agent's shell
+  (`CLAUDECODE` or `AI_AGENT` set), as `commit-queue require` does: skipping
+  a check is the person's call.
+
+These requests travel in `<state>/control/<repo>/<name>.json`. The runner
+passes its path to the hooks as `COMMIT_QUEUE_CONTROL`, and removes it when
+the run ends.
+
+A stopped or requeued commit can leave the worktree as its checks left it,
+for example half-formatted if the formatter was cut off; a requeued run
+formats again, but after a plain stop check the worktree's status before
+committing again.
+
 ## Dashboard
 
 ```bash
@@ -59,7 +105,8 @@ commit-queue dashboard --once          # print the bottleneck summary and exit
 One page that refreshes every two seconds:
 
 - **Running:** each commit step by step against typical times, with a timeline. Slots taken with `acquire` show too, though they have no log.
-- **Waiting:** the line in serving order, with position, repo and wait time.
+- **Waiting:** the line in serving order, with position, repo and wait time. Drag rows, or use ↑ ↓, to reorder; drop one on a running commit to swap them; Cancel takes a run out of the line.
+- **Running cards:** Stop and Back in line (each asks for a second click), and a skip button on each running or upcoming step.
 - **Recently finished:** results, time in slot, and whether the app test suites ran in parallel or one after another (`testConfig.parallel`).
 - **Bottlenecks:** p50/p95 per step over the last N runs, and slot time split by test mode.
 

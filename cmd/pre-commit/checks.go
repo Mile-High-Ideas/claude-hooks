@@ -135,13 +135,15 @@ func runLintTo(w io.Writer, apps map[string]AppConfig, appFiles map[string][]str
 			// progress instead of a long silent wait. The phase-level
 			// status line still summarizes at the end.
 			appCheck := "Lint " + j.name
-			printStart(appCheck)
+			requested := !beginStep(os.Stdout, appCheck)
 
 			var output bytes.Buffer
 			var err error
 			var errs int
 
-			if j.skipped {
+			if requested {
+				fmt.Fprintf(&output, "   ⏩ %s lint skipped on request (commit-queue skip)\n", j.name)
+			} else if j.skipped {
 				fmt.Fprintf(&output, "   ⏩ %s lint skipped (skipLint: true)\n", j.name)
 				printStatus(appCheck, true, "skipped")
 			} else if j.full {
@@ -249,7 +251,7 @@ func runTypecheckTo(w io.Writer, apps map[string]AppConfig, appFiles map[string]
 			defer wg.Done()
 
 			appCheck := "Typecheck " + j.name
-			printStart(appCheck)
+			requested := !beginStep(os.Stdout, appCheck)
 
 			var output bytes.Buffer
 			var err error
@@ -258,7 +260,9 @@ func runTypecheckTo(w io.Writer, apps map[string]AppConfig, appFiles map[string]
 			// Merge global typecheck filter with per-app override
 			effectiveFilter := GetTypecheckFilter(typecheckFilter, j.config.TypecheckFilter)
 
-			if j.skipped {
+			if requested {
+				fmt.Fprintf(&output, "   ⏩ %s typecheck skipped on request (commit-queue skip)\n", j.name)
+			} else if j.skipped {
 				fmt.Fprintf(&output, "   ⏩ %s typecheck skipped (skipTypecheck: true)\n", j.name)
 				printStatus(appCheck, true, "skipped")
 			} else if j.full {

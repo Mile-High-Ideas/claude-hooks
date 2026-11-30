@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // RunControl is what someone has asked of a run beyond its commit. It lives
@@ -138,4 +139,26 @@ func (q *Queue) Swap(running, waiting RunRef) error {
 	}
 	_, err = q.Requeue(running, 2)
 	return err
+}
+
+// Skip asks a queued run, waiting or running, to skip these steps. A group
+// name ("Tests") skips every step under it ("Tests web"). Steps not yet
+// started never start; a running test suite or e2e suite is ended.
+func (q *Queue) Skip(ref RunRef, steps ...string) error {
+	if _, err := q.stopTarget(ref.Name, ref.Repo); err != nil {
+		return err
+	}
+	return q.UpdateControl(ref, func(ctl *RunControl) {
+		for _, step := range steps {
+			if step != "" && !slices.Contains(ctl.Skip, step) {
+				ctl.Skip = append(ctl.Skip, step)
+			}
+		}
+	})
+}
+
+// ReadControlByKey reads the control of the run name in the repository with
+// this RepoKey, as the dashboard knows runs. Missing is the zero value.
+func (q *Queue) ReadControlByKey(repoKey, name string) (RunControl, error) {
+	return readControl(filepath.Join(q.dir, "control", repoKey, FileSafe(name)+".json"))
 }

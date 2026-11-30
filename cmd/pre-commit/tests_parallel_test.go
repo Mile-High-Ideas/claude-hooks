@@ -22,7 +22,9 @@ func threeApps() map[string]AppConfig {
 func useTestRunner(t *testing.T, run func(env map[string]string, name string, args ...string) (string, error)) {
 	t.Helper()
 	prevRun, prevDir, prevVerbose := runCapturedTestCommand, reportDir, verboseFlag
-	runCapturedTestCommand = run
+	runCapturedTestCommand = func(_ string, env map[string]string, name string, args ...string) (string, error) {
+		return run(env, name, args...)
+	}
 	reportDir = t.TempDir()
 	verboseFlag = false
 	t.Cleanup(func() {

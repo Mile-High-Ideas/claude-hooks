@@ -120,8 +120,11 @@ type Run struct {
 	TotalMs        *int64   `json:"totalMs"`
 	Failure        *string  `json:"failure"`
 	// Requeues counts the times the run was sent back to the line.
-	Requeues int       `json:"requeues"`
-	Steps    []RunStep `json:"steps"`
+	Requeues int `json:"requeues"`
+	// SkipRequested lists the steps someone asked this unfinished run to
+	// skip (commit-queue skip, or the dashboard).
+	SkipRequested []string  `json:"skipRequested"`
+	Steps         []RunStep `json:"steps"`
 }
 
 // ExitInfo is a run's exit file: its code and when it was written.

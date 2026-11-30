@@ -87,7 +87,8 @@ func (d *Dashboard) scan() (Scan, error) {
 // POST /api/abandoned/remove, which deletes one abandoned run's log, and
 // POST /api/waiting/reorder, which reorders the waiting line, and
 // POST /api/runs/stop, /api/runs/requeue and /api/runs/swap, which stop a
-// run, send a running one back to the line, or give its slot to a waiter.
+// run, send a running one back to the line, or give its slot to a waiter,
+// and POST /api/runs/skip, which asks a run to skip a step.
 func (d *Dashboard) Handler() http.Handler {
 	page := withDefaultWindow(dashboardHTML, d.defaultWindow)
 	mux := http.NewServeMux()
@@ -114,6 +115,7 @@ func (d *Dashboard) Handler() http.Handler {
 	mux.HandleFunc("/api/runs/stop", d.handleStopRun)
 	mux.HandleFunc("/api/runs/requeue", d.handleRequeueRun)
 	mux.HandleFunc("/api/runs/swap", d.handleSwapRuns)
+	mux.HandleFunc("/api/runs/skip", d.handleSkipStep)
 	return mux
 }
 

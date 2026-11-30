@@ -169,6 +169,10 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 	}
 	if exit != nil {
 		c.finished[logPath] = cachedRun{key: key, run: run}
+		return run, true
+	}
+	if ctl, err := c.queue.ReadControlByKey(repoKey, name); err == nil {
+		run.SkipRequested = ctl.Skip
 	}
 	return run, true
 }

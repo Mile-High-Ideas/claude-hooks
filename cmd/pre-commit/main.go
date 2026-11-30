@@ -128,17 +128,11 @@ var (
 	checkStarts   = map[string]time.Time{}
 )
 
-// printStart marks the moment a check began running. In compact mode it
+// printStartTo marks the moment a check began running. In compact mode it
 // emits a "▶ HH:MM:SS Name" line so the user sees work in flight, not just
 // the eventual result. The start time is stashed by name so printStatus /
 // printWarningStatus can fold elapsed time into the end-of-check line.
-func printStart(name string) {
-	printStartTo(os.Stdout, name)
-}
-
-// printStartTo writes the start line to a specific writer. Used so the
-// lint+typecheck concurrent runner can emit start lines directly to stdout
-// before the buffered phase output is flushed.
+// beginStep calls it for every step.
 func printStartTo(w io.Writer, name string) {
 	now := time.Now()
 	checkStartsMu.Lock()
@@ -292,6 +286,13 @@ func main() {
 		}
 	}
 	defer releaseLock(lockFile)
+
+	// Steps asked to be skipped through commit-queue end as the skip
+	// arrives, and a stop ends every process group a step started.
+	stopTrackedGroupsOnSignal()
+	watchDone := make(chan struct{})
+	go steps.watch(watchDone)
+	defer close(watchDone)
 
 	// Set up report directory with branch name and timestamp
 	if reportDir != "" {
@@ -465,8 +466,7 @@ func run() error {
 	// All three fail fast on error.
 	// =====================================================================
 
-	if config.Features.Changelog && !allFiles {
-		printStart("Changelog")
+	if config.Features.Changelog && !allFiles && beginStep(os.Stdout, "Changelog") {
 		if err := checkChangelog(stagedFiles, config.ChangelogExclude, config.ChangelogConfig, config.Apps); err != nil {
 			if compactMode() {
 				printStatus("Changelog", false, "missing fragments")
@@ -476,15 +476,13 @@ func run() error {
 		printStatus("Changelog", true, "")
 	}
 
-	if config.Features.LintStaged && !allFiles {
-		printStart("Formatting")
+	if config.Features.LintStaged && !allFiles && beginStep(os.Stdout, "Formatting") {
 		if err := runLintStaged(config.LintStagedConfig); err != nil {
 			return err
 		}
 	}
 
-	if config.Features.TiersGen && !allFiles {
-		printStart("Tiers gen")
+	if config.Features.TiersGen && !allFiles && beginStep(os.Stdout, "Tiers gen") {
 		projectRoot, _ := os.Getwd()
 		if err := checkTiersGen(projectRoot, stagedFiles); err != nil {
 			fmt.Fprintf(os.Stderr, "Tiers gen failed: %v\n", err)
@@ -495,8 +493,7 @@ func run() error {
 	// linguiExtract: regenerates message catalogs (.po + compiled .ts) for any
 	// package whose staged source changed. Like tiersGen, must run before
 	// typecheck reads the regenerated output.
-	if config.Features.LinguiExtract && !allFiles {
-		printStart("Lingui extract")
+	if config.Features.LinguiExtract && !allFiles && beginStep(os.Stdout, "Lingui extract") {
 		projectRoot, _ := os.Getwd()
 		if err := checkLinguiExtract(projectRoot, stagedFiles); err != nil {
 			fmt.Fprintf(os.Stderr, "Lingui extract failed: %v\n", err)
@@ -540,7 +537,9 @@ func run() error {
 		asyncWg.Add(1)
 		go func() {
 			defer asyncWg.Done()
-			printStart(displayName)
+			if !beginStep(os.Stdout, displayName) {
+				return
+			}
 			collectResult(configKey, fn())
 		}()
 	}

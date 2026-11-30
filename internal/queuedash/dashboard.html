@@ -337,6 +337,29 @@
         clip: rect(0 0 0 0);
         white-space: nowrap;
       }
+      button.skip-step {
+        font: inherit;
+        font-size: 11px;
+        line-height: 1;
+        color: var(--muted);
+        background: none;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        padding: 1px 4px;
+        cursor: pointer;
+        visibility: hidden;
+      }
+      .step:hover button.skip-step,
+      button.skip-step:focus-visible {
+        visibility: visible;
+      }
+      button.skip-step:hover {
+        color: var(--warn);
+        border-color: var(--warn);
+      }
+      .badge.skip-asked {
+        font-size: 10.5px;
+      }
       button.nudge {
         font: inherit;
         font-size: 12px;
@@ -394,6 +417,10 @@
       .badge.ok {
         background: var(--pass-bg);
         color: var(--pass);
+      }
+      .badge.warn {
+        background: var(--warn-bg);
+        color: var(--warn);
       }
       .badge.bad {
         background: var(--fail-bg);
@@ -691,6 +718,20 @@
     <span><i class="dot" style="background:var(--idle)"></i>setup / finish</span></div></div>`;
       }
 
+      // A running or upcoming step's skip button, or a note once a skip of it
+      // (or of a group it belongs to) has been asked.
+      function skipControl(run, step) {
+        const asked = (run.skipRequested ?? []).some(
+          (name) => step === name || step.startsWith(`${name} `),
+        );
+        if (asked) return '<span class="badge warn skip-asked">skip requested</span>';
+        if (!run.repoKey) return '';
+        return `<button type="button" class="skip-step" data-repo-key="${esc(run.repoKey)}"
+          data-name="${esc(run.name)}" data-step="${esc(step)}"
+          title="Skip ${esc(step)}: it will not start, or a running test or e2e suite is ended"
+          aria-label="Skip ${esc(step)} in ${esc(run.name)}">skip</button>`;
+      }
+
       function stepGrid(run) {
         const ordered = [...run.steps].sort(
           (a, b) =>
@@ -702,11 +743,13 @@
             s,
           ) => `<div class="step ${esc(s.result)}" title="${esc(s.note ?? '')}">
       <i class="dot ${esc(s.result)}"></i><span class="label">${esc(s.name)}</span>
+      ${s.result === 'running' ? skipControl(run, s.name) : ''}
       <span class="time">${esc(stepTime(s))}</span></div>`,
         );
         const pending = run.pending.map(
           (p) => `<div class="step pending">
       <i class="dot pending"></i><span class="label">${esc(p.name)}</span>
+      ${skipControl(run, p.name)}
       <span class="time">${p.typicalMs === null ? '' : '~' + dur(p.typicalMs)}</span></div>`,
         );
         return `<div class="steps">${items.concat(pending).join('')}</div>`;
@@ -1212,6 +1255,18 @@
         const button = event.target.closest('button.remove');
         if (!button || button.disabled) return;
         removeAbandoned(button.dataset.repoKey, button.dataset.name);
+      });
+
+      $('running').addEventListener('click', (event) => {
+        const button = event.target.closest('button.skip-step');
+        if (!button) return;
+        button.disabled = true;
+        const { repoKey, name, step } = button.dataset;
+        postAction('/api/runs/skip', { repoKey, name, step }, `Could not skip ${step}`).then(() => {
+          const run = latest?.running.find((r) => r.repoKey === repoKey && r.name === name);
+          if (run && !stopError) run.skipRequested = [...(run.skipRequested ?? []), step];
+          rerender();
+        });
       });
 
       $('running').addEventListener('click', (event) => {
