@@ -860,14 +860,24 @@ in `e2eConfig`:
     }
   ],
   "lockFile": "~/.local/state/claude-hooks/e2e.lock", // default
+  "slots": 0, // default 0: one suite at a time
   "lockWaitSeconds": 1800 // default 1800
 }
 ```
 
-- **One at a time.** Suites usually bind fixed ports (a dev server, a local
-  database), so every suite on the machine, in every repo and worktree, takes
-  the same lock first and waits for it, up to `lockWaitSeconds`. Two commits
-  in the commit queue's two slots therefore run their suites in turn.
+- **One at a time, by default.** Suites usually bind fixed ports (a dev
+  server, a local database), so every suite on the machine, in every repo and
+  worktree, takes the same lock first and waits for it, up to
+  `lockWaitSeconds`. Two commits in the commit queue's two slots therefore run
+  their suites in turn.
+- **Slots.** A repo whose suites can derive their ports (and simulators, and
+  anything else they bind) from a number sets `"slots": N`. Up to N suites
+  then run at once: each takes the first free of `e2e-slot-1.lock` to
+  `e2e-slot-N.lock` next to `lockFile` and gets that number (1 to N) in
+  `E2E_SLOT`. Slot locks are machine-wide too, so slot 2 is held by one run in
+  one repo at a time; give every repo that uses slots the same port layout per
+  slot, or layouts that never overlap. A suite run by hand has no `E2E_SLOT`;
+  treat that as slot 0, the suite's usual ports, which no slotted run uses.
 - **OS.** A suite with `os` runs only on those `runtime.GOOS` values and is
   skipped silently elsewhere, so a simulator suite can share a config with
   Linux CI.

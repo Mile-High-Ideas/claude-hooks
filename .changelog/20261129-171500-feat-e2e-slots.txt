@@ -1,0 +1,1 @@
+feat: e2eConfig.slots lets several e2e suites run at once, each holding a machine-wide slot and told its number in E2E_SLOT

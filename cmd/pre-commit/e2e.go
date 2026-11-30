@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -21,7 +22,13 @@ type E2EConfig struct {
 	// machine, since suites usually bind fixed ports. Defaults to
 	// ~/.local/state/claude-hooks/e2e.lock.
 	LockFile string `json:"lockFile"`
-	// LockWaitSeconds is how long a suite waits for another to finish before
+	// Slots lets this many suites run at once, machine-wide. Each run holds
+	// one slot (1..Slots, a lock file next to LockFile named
+	// e2e-slot-<n>.lock) and gets its number in E2E_SLOT, from which the
+	// suite derives its own ports, simulator and so on. 0 (the default)
+	// keeps the single machine-wide lock and sets no E2E_SLOT.
+	Slots int `json:"slots"`
+	// LockWaitSeconds is how long a suite waits for a lock or slot before
 	// failing. Defaults to 1800.
 	LockWaitSeconds int `json:"lockWaitSeconds"`
 }
@@ -118,19 +125,38 @@ func checkE2E(files []string, all bool, config E2EConfig) error {
 	return nil
 }
 
-// runE2ESuite waits for the e2e lock, then runs the suite with its timeout.
+// E2ESlotEnv names the variable that tells a suite which slot it holds.
+const E2ESlotEnv = "E2E_SLOT"
+
+// runE2ESuite waits for the e2e lock (or a free slot), then runs the suite
+// with its timeout.
 func runE2ESuite(suite E2ESuite, config E2EConfig) (string, error) {
-	lock, err := waitForE2ELock(e2eLockPath(config), e2eLockWait(config))
+	paths := e2eLockPaths(config)
+	lock, index, err := waitForE2ELock(paths, e2eLockWait(config))
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = lock.Close() }()
 
+	env := suite.Env
+	if config.Slots > 0 {
+		env = withSlotEnv(suite.Env, index+1)
+	}
 	timeout := time.Duration(suite.TimeoutSeconds) * time.Second
 	if timeout <= 0 {
 		timeout = defaultE2ETimeoutSeconds * time.Second
 	}
-	return runWithTimeout(suite.Dir, suite.Env, timeout, suite.Command, suite.Args...)
+	return runWithTimeout(suite.Dir, env, timeout, suite.Command, suite.Args...)
+}
+
+// withSlotEnv returns a copy of env with E2E_SLOT set to slot.
+func withSlotEnv(env map[string]string, slot int) map[string]string {
+	merged := make(map[string]string, len(env)+1)
+	for key, value := range env {
+		merged[key] = value
+	}
+	merged[E2ESlotEnv] = strconv.Itoa(slot)
+	return merged
 }
 
 // runWithTimeout runs a command in dir with extra env, capturing its output.
@@ -169,22 +195,24 @@ func runWithTimeout(dir string, env map[string]string, timeout time.Duration, na
 	}
 }
 
-// waitForE2ELock takes the e2e lock, retrying until wait runs out. Closing the
-// returned file releases it; the file is never removed, so a waiting process
-// always locks the same file.
-func waitForE2ELock(path string, wait time.Duration) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return nil, fmt.Errorf("create e2e lock dir: %w", err)
+// waitForE2ELock takes the first free lock of paths, retrying until wait runs
+// out, and returns it with its index. Closing the returned file releases it;
+// the files are never removed, so a waiting process always locks the same
+// files.
+func waitForE2ELock(paths []string, wait time.Duration) (*os.File, int, error) {
+	if err := os.MkdirAll(filepath.Dir(paths[0]), 0o755); err != nil {
+		return nil, 0, fmt.Errorf("create e2e lock dir: %w", err)
 	}
 	deadline := time.Now().Add(wait)
 	announced := false
 	for {
-		lock, err := tryLockFile(path)
-		if err == nil {
-			return lock, nil
+		for index, path := range paths {
+			if lock, err := tryLockFile(path); err == nil {
+				return lock, index, nil
+			}
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("another end-to-end run held %s for over %s", path, wait)
+			return nil, 0, fmt.Errorf("other end-to-end runs held %s for over %s", strings.Join(paths, ", "), wait)
 		}
 		if !announced && !compactMode() {
 			fmt.Println("   Waiting for another end-to-end run to finish...")
@@ -192,6 +220,21 @@ func waitForE2ELock(path string, wait time.Duration) (*os.File, error) {
 		}
 		time.Sleep(2 * time.Second)
 	}
+}
+
+// e2eLockPaths is the single lock file, or with Slots set, one file per slot
+// next to it: e2e.lock becomes e2e-slot-1.lock, e2e-slot-2.lock and so on.
+func e2eLockPaths(config E2EConfig) []string {
+	path := e2eLockPath(config)
+	if config.Slots <= 0 {
+		return []string{path}
+	}
+	base := strings.TrimSuffix(path, filepath.Ext(path))
+	paths := make([]string, config.Slots)
+	for index := range paths {
+		paths[index] = fmt.Sprintf("%s-slot-%d.lock", base, index+1)
+	}
+	return paths
 }
 
 func e2eLockPath(config E2EConfig) string {
