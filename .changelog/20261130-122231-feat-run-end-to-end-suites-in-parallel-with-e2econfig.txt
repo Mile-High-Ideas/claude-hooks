@@ -1,0 +1,1 @@
+feat: run end-to-end suites in parallel with e2eConfig.parallel

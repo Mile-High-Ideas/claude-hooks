@@ -861,6 +861,7 @@ in `e2eConfig`:
   ],
   "lockFile": "~/.local/state/claude-hooks/e2e.lock", // default
   "slots": 0, // default 0: one suite at a time
+  "parallel": false, // default false: this commit's suites run in turn
   "lockWaitSeconds": 1800, // default 1800, for the whole check
   "cachePasses": false // default false
 }
@@ -881,6 +882,15 @@ in `e2eConfig`:
   one repo at a time; give every repo that uses slots the same port layout per
   slot, or layouts that never overlap. A suite run by hand has no `E2E_SLOT`;
   treat that as slot 0, the suite's usual ports, which no slotted run uses.
+- **Parallel.** With `"parallel": true`, a commit's affected suites all start
+  at once instead of one after another, so the check lasts as long as the
+  slowest suite rather than the sum of them. Each suite still takes its own
+  slot, so set `slots` to at least the number of suites one commit can run
+  (times the commit queue's parallel commits, for full overlap); a suite that
+  finds no free slot waits out of the same `lockWaitSeconds` budget. Every
+  suite runs to its end even when another fails, and failures are reported in
+  config order. Turn it on only when the suites' ports, simulators and build
+  outputs are all per slot, and the machine has the cores for them at once.
 - **OS.** A suite with `os` runs only on those `runtime.GOOS` values and is
   skipped silently elsewhere, so a simulator suite can share a config with
   Linux CI.
