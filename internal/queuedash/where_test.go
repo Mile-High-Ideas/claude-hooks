@@ -15,13 +15,13 @@ func TestParseWhere(t *testing.T) {
 	}{
 		{
 			name: "remote run",
-			data: `{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok"}`,
-			want: &Where{Location: "remote", Runner: "camco-ci", Label: "Tower", Reason: "auto: probe ok"},
+			data: `{"location":"remote","runner":"tower-ci","label":"Tower","reason":"auto: probe ok"}`,
+			want: &Where{Location: "remote", Runner: "tower-ci", Label: "Tower", Reason: "auto: probe ok"},
 		},
 		{
 			name: "local run",
-			data: `{"location":"local","runner":"","label":"Local","reason":"auto: camco-ci unreachable"}`,
-			want: &Where{Location: "local", Label: "Local", Reason: "auto: camco-ci unreachable"},
+			data: `{"location":"local","runner":"","label":"Local","reason":"auto: tower-ci unreachable"}`,
+			want: &Where{Location: "local", Label: "Local", Reason: "auto: tower-ci unreachable"},
 		},
 		{
 			name: "label falls back to the location",
@@ -99,7 +99,7 @@ func TestReadWhere(t *testing.T) {
 }
 
 func TestEffectiveWhere(t *testing.T) {
-	tower := &Where{Location: "remote", Runner: "camco-ci", Label: "Tower", Reason: "auto: probe ok"}
+	tower := &Where{Location: "remote", Runner: "tower-ci", Label: "Tower", Reason: "auto: probe ok"}
 	tests := []struct {
 		name string
 		in   *Where
@@ -124,7 +124,7 @@ func TestEffectiveWhere(t *testing.T) {
 func TestStepLocation(t *testing.T) {
 	remote := &Where{
 		Location:  "remote",
-		Runner:    "camco-ci",
+		Runner:    "tower-ci",
 		Label:     "Tower",
 		MacChecks: []string{"Changelog", "Formatting", "End-to-end tests mobile", "End-to-end tests mobile-android"},
 	}

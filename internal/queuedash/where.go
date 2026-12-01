@@ -32,7 +32,7 @@ const AssumedLocalReason = "no location recorded: ran on this Mac"
 
 // Where is where a run's checks ran, as its pre-commit hook recorded it:
 //
-//	{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok",
+//	{"location":"remote","runner":"tower-ci","label":"Tower","reason":"auto: probe ok",
 //	 "macChecks":["Changelog","End-to-end tests mobile"]}
 //
 // The hook writes it once, early in the run. Runs whose hook does not know
@@ -41,7 +41,7 @@ const AssumedLocalReason = "no location recorded: ran on this Mac"
 type Where struct {
 	// Location is "remote" or "local".
 	Location string `json:"location"`
-	// Runner names the remote machine, such as "camco-ci"; empty when local.
+	// Runner names the remote machine, such as "tower-ci"; empty when local.
 	Runner string `json:"runner"`
 	// Label is the short name the dashboard and status show, such as
 	// "Tower" or "Local".

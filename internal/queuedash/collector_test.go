@@ -251,8 +251,8 @@ func TestCollectorReadsWhereEachRunRan(t *testing.T) {
 	zero := 0
 	dir := filepath.Join(f.queue.Dir(), "runs", commitqueue.RepoKey(testRepo))
 	files := map[string]string{
-		"tower":   `{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok","macChecks":["Changelog"]}`,
-		"local":   `{"location":"local","runner":"","label":"Local","reason":"auto: camco-ci unreachable"}`,
+		"tower":   `{"location":"remote","runner":"tower-ci","label":"Tower","reason":"auto: probe ok","macChecks":["Changelog"]}`,
+		"local":   `{"location":"local","runner":"","label":"Local","reason":"auto: tower-ci unreachable"}`,
 		"garbled": `{"location":`,
 	}
 	for _, name := range []string{"tower", "local", "garbled", "unknown"} {

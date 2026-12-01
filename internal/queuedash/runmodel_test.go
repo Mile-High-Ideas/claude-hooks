@@ -359,7 +359,7 @@ func TestBuildRunCarriesTheRepo(t *testing.T) {
 }
 
 func TestBuildRunCarriesWhereTheChecksRan(t *testing.T) {
-	tower := &Where{Location: "remote", Runner: "camco-ci", Label: "Tower", Reason: "auto: probe ok", MacChecks: []string{"Changelog"}}
+	tower := &Where{Location: "remote", Runner: "tower-ci", Label: "Tower", Reason: "auto: probe ok", MacChecks: []string{"Changelog"}}
 	cases := []struct {
 		name     string
 		log      string
@@ -368,7 +368,7 @@ func TestBuildRunCarriesWhereTheChecksRan(t *testing.T) {
 		wantJSON string
 	}{
 		{"waiting with no where file", "waiting.log", nil, nil, `"where":null`},
-		{"waiting requeued from Tower", "waiting.log", tower, tower, `"where":{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok","macChecks":["Changelog"]}`},
+		{"waiting requeued from Tower", "waiting.log", tower, tower, `"where":{"location":"remote","runner":"tower-ci","label":"Tower","reason":"auto: probe ok","macChecks":["Changelog"]}`},
 		{"finished with no where file", "passed.log", nil, AssumedLocal(), `"where":{"location":"local","runner":"","label":"Local","reason":"no location recorded: ran on this Mac","assumed":true}`},
 		{"finished on Tower", "passed.log", tower, tower, `{"name":"Changelog","seq":1,`},
 	}

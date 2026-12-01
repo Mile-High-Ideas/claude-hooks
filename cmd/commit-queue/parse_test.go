@@ -147,9 +147,9 @@ func TestStatusTextLabelsWhereEachRunRuns(t *testing.T) {
 		},
 	}
 	known := map[string]*queuedash.Where{
-		"remote-run":   {Location: "remote", Runner: "camco-ci", Label: "Tower"},
+		"remote-run":   {Location: "remote", Runner: "tower-ci", Label: "Tower"},
 		"local-run":    {Location: "local", Label: "Local"},
-		"requeued-run": {Location: "remote", Runner: "camco-ci", Label: "Tower"},
+		"requeued-run": {Location: "remote", Runner: "tower-ci", Label: "Tower"},
 	}
 	var out bytes.Buffer
 	writeStatusText(&out, buildStatusReport("/state", snap, knownWhere(known)), now)
@@ -191,7 +191,7 @@ func TestStatusJSONCarriesWhereEachRunRuns(t *testing.T) {
 		Waiting: []commitqueue.Ticket{{ID: "t1", Name: "unknown-run", Repo: "/code/app/.git"}},
 	}
 	known := map[string]*queuedash.Where{
-		"remote-run": {Location: "remote", Runner: "camco-ci", Label: "Tower", MacChecks: []string{"Changelog"}},
+		"remote-run": {Location: "remote", Runner: "tower-ci", Label: "Tower", MacChecks: []string{"Changelog"}},
 	}
 	var out bytes.Buffer
 	if err := writeStatusJSON(&out, buildStatusReport("/state", snap, knownWhere(known))); err != nil {
@@ -253,7 +253,7 @@ func TestWhereReaderReadsTheRunsWhereFile(t *testing.T) {
 	}
 	repo := "/code/app/.git"
 	dir := runsDir(q, repoInfo{Key: commitqueue.RepoKey(repo)})
-	writeFile(t, queuedash.WhereFile(dir, "issue-1"), `{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok"}`)
+	writeFile(t, queuedash.WhereFile(dir, "issue-1"), `{"location":"remote","runner":"tower-ci","label":"Tower","reason":"auto: probe ok"}`)
 	writeFile(t, queuedash.WhereFile(dir, "issue-2"), `garbled`)
 	read := whereReader(q)
 	if got := whereTag(read("issue-1", repo)); got != " [Tower]" {

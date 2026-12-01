@@ -104,7 +104,7 @@ an earlier run of the same name before it starts. The hook writes it once,
 early in the run:
 
 ```json
-{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok",
+{"location":"remote","runner":"tower-ci","label":"Tower","reason":"auto: probe ok",
  "macChecks":["Changelog","Formatting","End-to-end tests mobile","End-to-end tests mobile-android"]}
 ```
 
@@ -112,7 +112,7 @@ early in the run:
 - `runner`: the remote machine's name; empty when local
 - `label`: what the dashboard and `status` show, such as `Tower` or `Local`
   (falls back to the location when empty)
-- `reason`: why the hook chose it, such as `auto: camco-ci unreachable` or
+- `reason`: why the hook chose it, such as `auto: tower-ci unreachable` or
   `forced: CAMCO_PRECOMMIT=remote`
 - `macChecks` (optional): in a remote run, the checks that still ran on this
   machine, named exactly as the run log's step lines name them (`✅ Changelog
