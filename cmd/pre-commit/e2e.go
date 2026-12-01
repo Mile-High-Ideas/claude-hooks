@@ -116,6 +116,12 @@ type E2ESuite struct {
 	// artifacts/, so the commit queue dashboard can show the screenshots
 	// of that run after the next run has overwritten them.
 	Artifacts []string `json:"artifacts,omitempty"`
+	// StartAfter holds this suite, under Parallel, until the named suites
+	// have finished (pass or fail), so two heavy suites on one machine do not
+	// compete for CPU. It may name only suites listed before this one, which
+	// is also the order sequential runs use. A named suite that is not
+	// running in this invocation is not waited for.
+	StartAfter []string `json:"startAfter,omitempty"`
 }
 
 const (
@@ -224,22 +230,64 @@ func runSuitesSequential(w io.Writer, suites []E2ESuite, config E2EConfig, run e
 	return errs
 }
 
-// runSuitesParallel starts every suite at once and returns their errors in
-// suites order once all of them have finished. Writes to w are serialized so
-// lines from different suites never interleave mid-line.
+// runSuitesParallel starts every suite at once, except that a suite with
+// StartAfter first waits for those of its named suites that are running here,
+// and returns their errors in suites order once all of them have finished.
+// Writes to w are serialized so lines from different suites never interleave
+// mid-line.
 func runSuitesParallel(w io.Writer, suites []E2ESuite, config E2EConfig, run e2eRun) []error {
 	shared := &lockedWriter{w: w}
 	errs := make([]error, len(suites))
+	done := make(map[string]chan struct{}, len(suites))
+	for _, suite := range suites {
+		done[suite.Name] = make(chan struct{})
+	}
 	var wg sync.WaitGroup
 	for index, suite := range suites {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer close(done[suite.Name])
+			waitForSuites(shared, suite, done)
 			errs[index] = runOrSkipSuite(shared, suite, config, run)
 		}()
 	}
 	wg.Wait()
 	return errs
+}
+
+// waitForSuites blocks until the suites in suite.StartAfter that run in this
+// invocation (those in done) have finished, saying which ones it waits for.
+// It holds no lock or slot while it waits.
+func waitForSuites(w io.Writer, suite E2ESuite, done map[string]chan struct{}) {
+	var waiting []string
+	for _, name := range suite.StartAfter {
+		if _, ok := done[name]; ok {
+			waiting = append(waiting, name)
+		}
+	}
+	if len(waiting) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "  ⏸ %s starts after: %s\n", e2eStepName(suite), strings.Join(waiting, ", "))
+	for _, name := range waiting {
+		<-done[name]
+	}
+}
+
+// validateSuiteStartAfter rejects a suite's startAfter names that are not
+// suites listed before it: a typo would otherwise wait for nothing, and only
+// earlier suites keep the order acyclic and the same as a sequential run.
+func validateSuiteStartAfter(suites []E2ESuite) error {
+	for index, suite := range suites {
+		for _, name := range suite.StartAfter {
+			earlier := slices.ContainsFunc(suites[:index], func(s E2ESuite) bool { return s.Name == name })
+			if !earlier {
+				return fmt.Errorf("e2eConfig.suites: %s startAfter: %q is not a suite listed before %s", suite.Name, name, suite.Name)
+			}
+		}
+	}
+	return nil
 }
 
 // lockedWriter serializes writes to w across goroutines.
