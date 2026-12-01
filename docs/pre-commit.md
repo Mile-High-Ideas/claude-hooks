@@ -893,6 +893,15 @@ in `e2eConfig`:
   suite runs to its end even when another fails, and failures are reported in
   config order. Turn it on only when the suites' ports, simulators and build
   outputs are all per slot, and the machine has the cores for them at once.
+- **Start after.** `"startAfter": ["tests", "convexValidation"]` (feature
+  names) holds the e2e check back until those checks have finished, pass or
+  fail, so browsers and emulators do not compete with unit tests and
+  validation for CPU (a saturated runner timed out `page.goto` in Playwright
+  suites that pass alone). Only checks running in this invocation are waited
+  for: a feature that is off, `--skip`ped or not affected never blocks. The
+  log says what e2e waits for (`⏸ End-to-end tests start after: ...`), and the
+  step starts when the wait ends. `--check e2e` starts at once. A name that
+  is not a feature, or `e2e` itself, fails at config load.
 - **OS.** A suite with `os` runs only on those `runtime.GOOS` values and is
   skipped silently elsewhere, so a simulator suite can share a config with
   Linux CI.

@@ -730,6 +730,9 @@ func loadConfig() (*Config, error) {
 	if err := json.Unmarshal(data, &config); err != nil {
 		return nil, err
 	}
+	if err := validateStartAfter(config.E2E.StartAfter); err != nil {
+		return nil, err
+	}
 
 	applyDefaults(&config)
 

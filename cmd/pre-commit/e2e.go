@@ -46,6 +46,11 @@ type E2EConfig struct {
 	// suites wait for a slot out of the shared LockWaitSeconds budget.
 	// Failures are reported in config order. Default: false.
 	Parallel bool `json:"parallel,omitempty"`
+	// StartAfter holds the e2e check back until these checks (feature names,
+	// e.g. "tests", "convexValidation") have finished, so the suites do not
+	// compete with them for CPU. Only checks running in this invocation are
+	// waited for; a failing one still lets e2e start. Empty: start at once.
+	StartAfter []string `json:"startAfter,omitempty"`
 	// Only limits the run to the suites with these names (--e2e-suites);
 	// empty means every suite. Not read from .pre-commit.json.
 	Only []string `json:"-"`
