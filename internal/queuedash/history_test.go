@@ -122,7 +122,7 @@ func lineCount(t *testing.T, path string) int {
 }
 
 func TestHistoryPersistsWhereEachRunRan(t *testing.T) {
-	tower := &Where{Location: "remote", Runner: "camco-ci", Label: "Tower", MacChecks: []string{"Lint"}}
+	tower := &Where{Location: "remote", Runner: "tower-ci", Label: "Tower", MacChecks: []string{"Lint"}}
 	tests := []struct {
 		name        string
 		line        string // a line already in the file; "" to Upsert run instead
