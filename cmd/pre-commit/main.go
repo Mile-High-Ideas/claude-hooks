@@ -565,10 +565,21 @@ func run() error {
 	// goroutine so the start clock matches the moment work actually begins
 	// (not the dispatch order). The runner is expected to print its own
 	// pass/fail status line via printStatus / printWarningStatus.
+	// signals lets the e2e check start after the checks in
+	// e2eConfig.startAfter. seal runs once every check is dispatched (below)
+	// and on any early return, so a waiting e2e check never hangs.
+	signals := newCheckSignals()
+	defer signals.seal()
+
 	asyncCheck := func(displayName, configKey string, fn func() error) {
+		finish := signals.launch(configKey)
 		asyncWg.Add(1)
 		go func() {
 			defer asyncWg.Done()
+			defer finish()
+			if configKey == "e2e" {
+				waitForE2EStart(os.Stdout, signals, config.E2E.StartAfter)
+			}
 			if !beginStep(os.Stdout, displayName) {
 				return
 			}
@@ -881,6 +892,10 @@ func run() error {
 			return runTests(testCtx)
 		})
 	}
+
+	// Every check is dispatched: a check waiting on others can now tell
+	// which of them run in this invocation.
+	signals.seal()
 
 	// Wait for every async check to drain before we report aggregated
 	// errors and warnings. Status lines have already streamed to stdout in

@@ -1,0 +1,1 @@
+feat(pre-commit): e2eConfig.startAfter holds e2e until the listed checks finish
