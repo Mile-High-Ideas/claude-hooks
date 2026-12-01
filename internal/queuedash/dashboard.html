@@ -23,6 +23,10 @@
         --run-bg: #e3ebfb;
         --idle: #a3a29c;
         --bar: #8fa9e6;
+        --remote: #7a3fb8;
+        --remote-bg: #efe5fa;
+        --local: #0f7480;
+        --local-bg: #ddf1f3;
         --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       }
       @media (prefers-color-scheme: dark) {
@@ -44,6 +48,10 @@
           --run-bg: #1c2740;
           --idle: #66655f;
           --bar: #4a68b0;
+          --remote: #c39af0;
+          --remote-bg: #2e1f40;
+          --local: #6cc9d3;
+          --local-bg: #132f33;
         }
       }
       * {
@@ -450,6 +458,14 @@
         background: var(--surface-2);
         color: var(--muted);
         font-weight: 500;
+      }
+      .badge.where-remote {
+        background: var(--remote-bg);
+        color: var(--remote);
+      }
+      .badge.where-local {
+        background: var(--local-bg);
+        color: var(--local);
       }
       .tiles {
         display: grid;
@@ -991,6 +1007,7 @@
         return `<div class="card run-card" data-repo-key="${esc(run.repoKey)}" data-name="${esc(run.name)}">
     <div class="card-head">
       <span class="name">${esc(run.name)}</span>
+      ${whereBadge(run.where)}
       ${repoTag(run.repo)}
       ${label}
       <span class="mono muted">${esc(run.branch ?? '')}</span>
@@ -1016,6 +1033,17 @@
       // a run has one (logs from the old per-repo queue do not).
       function repoTag(repo) {
         return repo ? `<span class="badge tag">${esc(repo)}</span>` : '';
+      }
+
+      // Where the run's checks ran (its hook's where file): Tower for the
+      // remote runner, Local for this machine. No badge when unknown.
+      function whereBadge(where) {
+        if (!where || !where.label) return '';
+        const kind = where.location === 'remote' ? 'where-remote' : 'where-local';
+        const title = [where.reason, where.runner ? `runner: ${where.runner}` : '']
+          .filter(Boolean)
+          .join(' · ');
+        return ` <span class="badge ${kind}" title="${esc(title || where.label)}">${esc(where.label)}</span>`;
       }
 
       // A slot taken with `commit-queue acquire` has no run log, so all
@@ -1058,7 +1086,7 @@
           r.slotAcquiredAt === null
             ? 'while waiting for a slot'
             : `in slot-${esc(r.slot)}${last ? `, last step ${esc(last.name)}` : ''}`;
-        return `<tr><td>${esc(r.name)}</td><td class="mono hide-sm">${esc(r.branch ?? '')}</td>
+        return `<tr><td>${esc(r.name)}${whereBadge(r.where)}</td><td class="mono hide-sm">${esc(r.branch ?? '')}</td>
         <td>${where}</td><td class="num">${clock(r.queuedAt)}</td>
         <td>${held ? `<span class="mono">commit-queue release ${esc(r.name)}</span>` : removeButton(r)}</td></tr>`;
       })
@@ -1250,7 +1278,7 @@
         const rows = state.waiting
           .map(
             (w, i) => `<tr class="waiter" draggable="true" data-id="${esc(w.id)}">
-    <td class="num"><span class="grip" aria-hidden="true">⋮⋮</span>${w.position}</td><td>${esc(w.name)}</td>
+    <td class="num"><span class="grip" aria-hidden="true">⋮⋮</span>${w.position}</td><td>${esc(w.name)}${whereBadge(w.where)}</td>
     <td class="hide-sm">${esc(w.repo)}</td>
     <td class="mono hide-sm">${esc(w.branch ?? '')}</td>
     <td class="hide-sm">${esc(w.subject ?? '')}</td>
@@ -1339,7 +1367,7 @@
           ${r.sha ? `<span class="mono muted"> ${esc(r.sha)}</span>` : ''}${reportChips(r)}${timeline(r, null)}</td></tr>`
               : '';
             return `<tr>
-      <td><button type="button" class="toggle" data-id="${esc(r.id)}" aria-expanded="${open}" aria-controls="${detailId}">${esc(r.name)}</button></td>
+      <td><button type="button" class="toggle" data-id="${esc(r.id)}" aria-expanded="${open}" aria-controls="${detailId}">${esc(r.name)}</button>${whereBadge(r.where)}</td>
       <td class="hide-sm">${esc(r.repo)}</td><td class="mono hide-sm">${esc(r.branch ?? '')}</td>
       <td>${exitBadge(r.exitCode)}</td><td class="num">${clock(r.finishedAt)}</td>
       <td class="num">${dur(r.runMs)}</td><td class="hide-sm">${esc(r.testMode ?? '')}</td>

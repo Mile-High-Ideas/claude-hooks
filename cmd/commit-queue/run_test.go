@@ -1,10 +1,13 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/milehighideas/claude-hooks/internal/queuedash"
 )
 
 // runResult reads what a run left behind.
@@ -181,5 +184,58 @@ func TestLoadQueueConfigRejectsAnUnknownScope(t *testing.T) {
 	writeFile(t, filepath.Join(dir, ".pre-commit.json"), `{"commitQueue": {"scope": "global"}}`)
 	if _, err := loadQueueConfig(dir); err == nil {
 		t.Error("scope \"global\" accepted")
+	}
+}
+
+func TestRunHandsItsHooksTheWhereFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell hook")
+	}
+	state := isolate(t)
+	commitIdentity(t)
+	repo := newRepo(t)
+	info, err := resolveRepo(repo)
+	if err != nil {
+		t.Fatalf("resolveRepo: %v", err)
+	}
+	wherePath := queuedash.WhereFile(filepath.Join(state, "runs", info.Key), "where")
+	seen := filepath.Join(t.TempDir(), "where-path")
+	hook := filepath.Join(repo, ".git", "hooks", "pre-commit")
+	// The hook records the path it was given, and writes the where file
+	// only when told to (the second run), as a remote-aware hook would.
+	writeFile(t, hook, "#!/bin/sh\nprintf '%s' \"$"+WhereFileEnv+"\" > '"+seen+"'\n"+
+		"[ -n \"$WRITE_WHERE\" ] && printf '{\"location\":\"local\",\"label\":\"Local\"}' > \"$"+WhereFileEnv+"\"\nexit 0\n")
+
+	tests := []struct {
+		name      string
+		writes    bool
+		wantLabel string
+	}{
+		// A stale file from an earlier run of the name is removed at start.
+		{"stale file removed", false, ""},
+		{"hook writes the file", true, "Local"},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			writeFile(t, wherePath, `{"location":"remote","label":"Tower"}`)
+			t.Setenv("WRITE_WHERE", map[bool]string{true: "1", false: ""}[tt.writes])
+			file := fmt.Sprintf("f%d.txt", i)
+			writeFile(t, filepath.Join(repo, file), "x\n")
+			git(t, repo, "add", file)
+
+			if code := runCommit("where", repo, []string{"-m", "feat: " + file}, 0); code != 0 {
+				t.Fatalf("runCommit = %d", code)
+			}
+			if got := readFile(t, seen); got != wherePath {
+				t.Errorf("hook saw %s=%q, want %q", WhereFileEnv, got, wherePath)
+			}
+			got := ""
+			if w := queuedash.ReadWhere(wherePath); w != nil {
+				got = w.Label
+			}
+			if got != tt.wantLabel {
+				t.Errorf("where label after the run = %q, want %q", got, tt.wantLabel)
+			}
+		})
 	}
 }

@@ -331,6 +331,7 @@ func TestBuildDashboardStateWaitingEnrichment(t *testing.T) {
 		Runs: []Run{
 			stateRun("same-name", StateWaiting, func(r *Run) {
 				r.RepoKey, r.Subject, r.Worktree = "repo-b", qdStr("fix: b"), qdStr("/wt/b")
+				r.Where = &Where{Location: "remote", Label: "Tower"}
 			}, nil),
 			stateRun("running-one", StateRunning, func(r *Run) { r.RepoKey = "repo-a" }, nil),
 		},
@@ -350,12 +351,13 @@ func TestBuildDashboardStateWaitingEnrichment(t *testing.T) {
 		waitMs   int64
 		subject  string
 		worktree string
+		where    string
 	}{
-		{1, "late", "a", 10_000, "", ""},
-		{2, "same-name", "a", 90_000, "", ""},
-		{3, "same-name", "b", 80_000, "fix: b", "/wt/b"},
-		{4, "running-one", "a", 70_000, "", ""},
-		{5, "future", "a", 0, "", ""},
+		{1, "late", "a", 10_000, "", "", ""},
+		{2, "same-name", "a", 90_000, "", "", ""},
+		{3, "same-name", "b", 80_000, "fix: b", "/wt/b", "Tower"},
+		{4, "running-one", "a", 70_000, "", "", ""},
+		{5, "future", "a", 0, "", "", ""},
 	}
 	if len(state.Waiting) != len(tests) {
 		t.Fatalf("waiting = %d, want %d", len(state.Waiting), len(tests))
@@ -370,6 +372,9 @@ func TestBuildDashboardStateWaitingEnrichment(t *testing.T) {
 			if strOrEmpty(w.Subject) != tt.subject || strOrEmpty(w.Worktree) != tt.worktree {
 				t.Errorf("subject, worktree = %q, %q; want %q, %q",
 					strOrEmpty(w.Subject), strOrEmpty(w.Worktree), tt.subject, tt.worktree)
+			}
+			if got := whereLabel(w.Where); got != tt.where {
+				t.Errorf("where label = %q, want %q", got, tt.where)
 			}
 			if tt.subject == "" && w.Branch != nil {
 				t.Errorf("branch = %q, want nil without a matching waiting run", *w.Branch)

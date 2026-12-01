@@ -181,6 +181,7 @@ func waitingViews(in StateInput) []WaitingView {
 			view.Branch = r.Branch
 			view.Subject = r.Subject
 			view.Worktree = r.Worktree
+			view.Where = r.Where
 		}
 		views = append(views, view)
 	}

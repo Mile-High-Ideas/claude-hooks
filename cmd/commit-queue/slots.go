@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/milehighideas/claude-hooks/internal/commitqueue"
+	"github.com/milehighideas/claude-hooks/internal/queuedash"
 )
 
 // acquireSlot blocks until name holds a slot, then exits leaving it held for
@@ -88,18 +89,39 @@ func printStatus(asJSON bool, out io.Writer) int {
 		}
 		return 0
 	}
-	writeStatusText(out, q.Dir(), snap, time.Now())
+	writeStatusText(out, q.Dir(), snap, time.Now(), whereReader(q))
 	return 0
 }
 
-func writeStatusText(out io.Writer, dir string, snap commitqueue.Snapshot, now time.Time) {
+// whereLookup finds where a run's checks ran, by run name and repository
+// (its common dir, as the queue records it); nil when unknown.
+type whereLookup func(name, repo string) *queuedash.Where
+
+// whereReader reads runs' where files from q's runs directory.
+func whereReader(q *commitqueue.Queue) whereLookup {
+	return func(name, repo string) *queuedash.Where {
+		dir := runsDir(q, repoInfo{Key: commitqueue.RepoKey(repo)})
+		return queuedash.ReadWhere(queuedash.WhereFile(dir, name))
+	}
+}
+
+func writeStatusText(out io.Writer, dir string, snap commitqueue.Snapshot, now time.Time, whereOf whereLookup) {
 	say(out, "%d of %d slots held · %d waiting · %s\n", len(snap.Held), snap.Slots, len(snap.Waiting), dir)
 	for _, s := range snap.Held {
-		say(out, "  slot-%d  %-28s %-24s %s\n", s.Number, s.Name, commitqueue.RepoLabel(s.Repo), roundDur(now.Sub(time.Unix(0, s.StartedAt))))
+		say(out, "  slot-%d  %-28s %-24s %s%s\n", s.Number, s.Name, commitqueue.RepoLabel(s.Repo), roundDur(now.Sub(time.Unix(0, s.StartedAt))), whereTag(whereOf(s.Name, s.Repo)))
 	}
 	for i, t := range snap.Waiting {
-		say(out, "  #%-5d %-28s %-24s waiting %s\n", i+1, t.Name, commitqueue.RepoLabel(t.Repo), roundDur(now.Sub(time.Unix(0, t.Arrived()))))
+		say(out, "  #%-5d %-28s %-24s waiting %s%s\n", i+1, t.Name, commitqueue.RepoLabel(t.Repo), roundDur(now.Sub(time.Unix(0, t.Arrived()))), whereTag(whereOf(t.Name, t.Repo)))
 	}
+}
+
+// whereTag is " [Tower]" for a run whose checks ran on Tower, and empty
+// when where they ran is unknown.
+func whereTag(w *queuedash.Where) string {
+	if w == nil || w.Label == "" {
+		return ""
+	}
+	return " [" + w.Label + "]"
 }
 
 func roundDur(d time.Duration) time.Duration {

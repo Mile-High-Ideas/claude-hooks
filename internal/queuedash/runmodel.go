@@ -63,6 +63,7 @@ func BuildRun(in RunInput) Run {
 		Failure:        failureOf(parsed, exitCode),
 		Requeues:       parsed.Requeues,
 		Steps:          steps,
+		Where:          in.Where,
 	}
 }
 

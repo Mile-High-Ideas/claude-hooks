@@ -94,6 +94,31 @@ for example half-formatted if the formatter was cut off; a requeued run
 formats again, but after a plain stop check the worktree's status before
 committing again.
 
+## Where a run's checks ran
+
+A pre-commit hook that can run its checks somewhere other than this machine
+(such as a remote runner VM) can say where each run went. The runner gives
+the hooks the path as `COMMIT_QUEUE_WHERE_FILE`
+(`<state>/runs/<repo>/<name>.where.json`) and deletes any file left there by
+an earlier run of the same name before it starts. The hook writes it once,
+early in the run:
+
+```json
+{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok"}
+```
+
+- `location`: `remote` or `local`
+- `runner`: the remote machine's name; empty when local
+- `label`: what the dashboard and `status` show, such as `Tower` or `Local`
+  (falls back to the location when empty)
+- `reason`: why the hook chose it, such as `auto: camco-ci unreachable` or
+  `forced: CAMCO_PRECOMMIT=remote`
+
+The dashboard shows the label as a badge next to the run's name (purple for
+remote, teal for local), with the reason and runner as its tooltip, and
+`commit-queue status` ends the run's line with `[Tower]` or `[Local]`. With
+no file, or one that does not parse, neither shows anything.
+
 ## Dashboard
 
 ```bash

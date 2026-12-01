@@ -19,6 +19,7 @@ import (
 //	<state>/slots, <state>/tickets     the queue (via commitqueue)
 //	<state>/runs/<repo>/<name>.log     output so far
 //	<state>/runs/<repo>/<name>.exit    exit code, written last
+//	<state>/runs/<repo>/<name>.where.json  where the checks ran, if known
 //
 // Logs that have not changed since the last scan are not read again.
 type Collector struct {
@@ -161,6 +162,7 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 		LogMtimeMs:    logStat.ModTime().UnixMilli(),
 		Exit:          exit,
 		SlotHeld:      holders[repoKey+"/"+name],
+		Where:         ReadWhere(WhereFile(dir, name)),
 		NowMs:         now.UnixMilli(),
 		IsRunnerAlive: c.alive,
 	})
