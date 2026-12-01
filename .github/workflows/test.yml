@@ -1,0 +1,30 @@
+name: Test
+
+# Runs the Go tests on Linux for every pull request. The local pre-commit hook
+# runs them on macOS only, so a Linux-only failure (such as ps cutting
+# program names to 15 characters) used to surface first in Auto Release,
+# after the merge.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false  # No external deps → no go.sum → nothing to cache
+
+      - name: Run tests
+        run: go test ./...
