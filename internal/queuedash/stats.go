@@ -248,6 +248,7 @@ func slowestRuns(recent []Run) []SlowRun {
 			RunMs:       r.RunMs,
 			SlotWaitMs:  r.SlotWaitMs,
 			SlowestStep: slowestLeafStep(r),
+			Where:       EffectiveWhere(r.Where),
 		})
 	}
 	return rows

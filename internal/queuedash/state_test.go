@@ -454,3 +454,59 @@ func TestBuildDashboardStateEmptyListsMarshalAsArrays(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildDashboardStateCarriesWhereEverywhere(t *testing.T) {
+	tower := &Where{Location: "remote", Label: "Tower", MacChecks: []string{"Formatting"}}
+	running := ResolveWhere(stateRun("live", StateRunning, func(r *Run) {
+		r.RepoKey = "repo-a"
+		r.Where = tower
+	}, []stateStep{{name: "Formatting", result: StepRunning, start: qdI64(1)}}))
+	finished := ResolveWhere(stateFinished)
+	state := BuildDashboardState(StateInput{
+		Runs:       []Run{running},
+		Slots:      []QueueSlot{{Slot: 1, Owner: "live", RepoKey: "repo-a"}, {Slot: 2, Owner: "manual", RepoKey: "repo-a"}},
+		Recent:     []Run{finished},
+		WindowRuns: []Run{finished},
+		NowMs:      stateNowMs,
+	})
+	if len(state.Running) != 1 {
+		t.Fatalf("running = %d, want 1", len(state.Running))
+	}
+	live := state.Running[0]
+	tests := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"running run", whereLabel(live.Where), "Tower"},
+		{"running step", stepWhereLabel(live.Steps[0].Where), "Local"},
+		{"pending step", pendingWhereLabel(live.Pending, "Typecheck"), "Tower"},
+		{"recent run", whereLabel(state.Recent[0].Where), "Local"},
+		{"recent step", stepWhereLabel(state.Recent[0].Steps[1].Where), "Local"},
+		{"slowest run", whereLabel(state.Bottlenecks.Slowest[0].Where), "Local"},
+		{"slot held without a run", whereLabel(state.HeldWithoutRun[0].Where), "Local"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.got != tt.want {
+				t.Errorf("where = %q, want %q", tt.got, tt.want)
+			}
+		})
+	}
+}
+
+func stepWhereLabel(w *StepWhere) string {
+	if w == nil {
+		return ""
+	}
+	return w.Label
+}
+
+func pendingWhereLabel(pending []PendingStep, name string) string {
+	for _, p := range pending {
+		if p.Name == name {
+			return stepWhereLabel(p.Where)
+		}
+	}
+	return "missing"
+}

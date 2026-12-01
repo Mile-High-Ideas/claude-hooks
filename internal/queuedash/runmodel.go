@@ -24,7 +24,8 @@ const FinishStep = "Finish (commitlint, git)"
 type clockResolverFunc func(clock *string) *int64
 
 // BuildRun builds a run from one log file and what sits next to it. It is
-// pure: everything it needs is in the input.
+// pure: everything it needs is in the input. Where the run's checks ran is
+// settled by ResolveWhere.
 func BuildRun(in RunInput) Run {
 	parsed := ParseLog(in.Text)
 	queuedAt := queuedAtOf(parsed, in)
@@ -41,7 +42,7 @@ func BuildRun(in RunInput) Run {
 		exitCode = &code
 	}
 	steps := withDerivedSteps(absoluteSteps(parsed, resolve), slotAcquiredAt, finishedAt, exitCode)
-	return Run{
+	return ResolveWhere(Run{
 		ID:             runID(in, firstSet(slotAcquiredAt, queuedAt, finishedAt, &in.LogMtimeMs)),
 		Name:           in.Name,
 		RepoKey:        in.RepoKey,
@@ -64,7 +65,7 @@ func BuildRun(in RunInput) Run {
 		Requeues:       parsed.Requeues,
 		Steps:          steps,
 		Where:          in.Where,
-	}
+	})
 }
 
 // reportDirOf places the announced report folder: an absolute path as it
