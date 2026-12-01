@@ -1,0 +1,1 @@
+fix: commit-queue stop and swap recognize a runner whose program name Linux cuts to 15 characters
