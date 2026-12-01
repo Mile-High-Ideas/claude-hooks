@@ -133,7 +133,7 @@ func runningView(run Run, nowMs int64, history []Run, cache *typicalCache) Runni
 	pendingNames := PendingSteps(run, history)
 	pending := make([]PendingStep, 0, len(pendingNames))
 	for _, name := range pendingNames {
-		pending = append(pending, PendingStep{Name: name, TypicalMs: typical[name]})
+		pending = append(pending, PendingStep{Name: name, TypicalMs: typical[name], Where: pendingWhere(run.Where, name)})
 	}
 	return RunningView{
 		Run:       run,
@@ -199,11 +199,13 @@ func waitingRunFor(runs []Run, ticket QueueTicket) (Run, bool) {
 }
 
 // heldWithoutRun returns the slots no running run accounts for: those taken
-// by `commit-queue acquire`, which writes no run log.
+// by `commit-queue acquire`, which writes no run log. Whatever holds one
+// runs here, so each is AssumedLocal.
 func heldWithoutRun(slots []QueueSlot, running []RunningView) []QueueSlot {
 	held := []QueueSlot{}
 	for _, slot := range slots {
 		if !slotHasRun(slot, running) {
+			slot.Where = AssumedLocal()
 			held = append(held, slot)
 		}
 	}

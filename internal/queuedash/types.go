@@ -97,6 +97,9 @@ type RunStep struct {
 	// Derived marks a stretch the runner does not stamp: setup before the
 	// first check, and commitlint and git after the last.
 	Derived bool `json:"derived"`
+	// Where is where this check ran (Where.StepLocation); nil for derived
+	// steps and for runs that have not started.
+	Where *StepWhere `json:"where,omitempty"`
 }
 
 // Run is one queued commit.
@@ -132,7 +135,8 @@ type Run struct {
 	SkipRequested []string  `json:"skipRequested"`
 	Steps         []RunStep `json:"steps"`
 	// Where is where the run's checks ran (Tower or Local), from its
-	// where file; nil when the hook wrote none.
+	// where file. A run that started without one is AssumedLocal; only a
+	// run still waiting for its first slot has nil.
 	Where *Where `json:"where"`
 }
 
@@ -154,7 +158,8 @@ type RunInput struct {
 	Exit       *ExitInfo
 	// SlotHeld is whether the queue shows this run holding a slot now.
 	SlotHeld bool
-	// Where is the run's where file, if it has one.
+	// Where is the run's where file, if it has one. BuildRun defaults it
+	// (ResolveWhere).
 	Where         *Where
 	NowMs         int64
 	IsRunnerAlive func(pid int) bool
@@ -195,6 +200,8 @@ type SlowRun struct {
 	RunMs       *int64         `json:"runMs"`
 	SlotWaitMs  *int64         `json:"slotWaitMs"`
 	SlowestStep *NamedDuration `json:"slowestStep"`
+	// Where is where the run's checks ran.
+	Where *Where `json:"where"`
 }
 
 // ModeStats is slot time and Tests time for passing runs of one test mode.
@@ -233,6 +240,8 @@ type LiveStep struct {
 type PendingStep struct {
 	Name      string   `json:"name"`
 	TypicalMs *float64 `json:"typicalMs"`
+	// Where is where the step will run, by the run's where.
+	Where *StepWhere `json:"where,omitempty"`
 }
 
 // RunningView is a running or abandoned run as the page shows it.
@@ -258,6 +267,9 @@ type QueueSlot struct {
 	RepoKey   string `json:"repoKey"`
 	Repo      string `json:"repo"`
 	StartedAt int64  `json:"startedAt"`
+	// Where is set on a slot held without a run log (commit-queue
+	// acquire): whatever holds it runs here.
+	Where *Where `json:"where,omitempty"`
 }
 
 // QueueTicket is one waiter, from the queue state, in serving order.

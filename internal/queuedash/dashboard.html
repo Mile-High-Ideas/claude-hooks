@@ -162,6 +162,14 @@
         grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
         gap: 4px 12px;
       }
+      /* A remote run marks each check with where it ran, which needs room. */
+      .steps.split {
+        grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      }
+      .step .where-mark {
+        flex-shrink: 0;
+        margin-right: 0;
+      }
       .step {
         display: flex;
         gap: 6px;
@@ -466,6 +474,37 @@
       .badge.where-local {
         background: var(--local-bg);
         color: var(--local);
+      }
+      .badge.where-assumed {
+        background: transparent;
+        box-shadow: inset 0 0 0 1px var(--local-bg);
+      }
+      .badge.where-mixed {
+        background: linear-gradient(90deg, var(--local-bg), var(--remote-bg));
+        color: var(--text);
+      }
+      .where-mark {
+        display: inline-block;
+        margin-right: 5px;
+        padding: 0 5px;
+        border-radius: 7px;
+        font-size: 10.5px;
+        font-weight: 600;
+        line-height: 15px;
+        vertical-align: 1px;
+        white-space: nowrap;
+      }
+      .where-mark.where-remote {
+        background: var(--remote-bg);
+        color: var(--remote);
+      }
+      .where-mark.where-local {
+        background: var(--local-bg);
+        color: var(--local);
+      }
+      .where-mark.where-mixed {
+        background: linear-gradient(90deg, var(--local-bg), var(--remote-bg));
+        color: var(--text);
       }
       .tiles {
         display: grid;
@@ -824,6 +863,7 @@
     <dialog id="reports" aria-labelledby="rv-title">
       <div class="rv-head">
         <span class="name" id="rv-title"></span>
+        <span id="rv-where"></span>
         <span class="rv-dir" id="rv-dir"></span>
         <span class="rv-actions">
           <button type="button" class="reports" id="rv-refresh">Refresh</button>
@@ -937,7 +977,7 @@
             const cls = s.derived ? 'derived' : s.result;
             const shown =
               s.endedAt === null ? stop - s.startedAt : s.durationMs;
-            return `<div class="tl-row"><span class="tl-name" title="${esc(s.name)}">${esc(s.name)}</span>
+            return `<div class="tl-row"><span class="tl-name" title="${esc(s.name)}">${stepWhereMark(run, s.where)}${esc(s.name)}</span>
       <div class="tl-track"><span class="${esc(cls)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%"></span></div>
       <span class="num">${dur(shown)}</span>${stepReportButton(run, s.name) || '<span></span>'}</div>`;
           })
@@ -975,16 +1015,19 @@
             s,
           ) => `<div class="step ${esc(s.result)}" title="${esc(s.note ?? '')}">
       <i class="dot ${esc(s.result)}"></i><span class="label">${esc(s.name)}</span>
+      ${stepWhereMark(run, s.where)}
       ${s.result === 'running' ? skipControl(run, s.name) : ''}
       <span class="time">${esc(stepTime(s))}</span>${stepReportButton(run, s.name)}</div>`,
         );
         const pending = run.pending.map(
           (p) => `<div class="step pending">
       <i class="dot pending"></i><span class="label">${esc(p.name)}</span>
+      ${stepWhereMark(run, p.where)}
       ${skipControl(run, p.name)}
       <span class="time">${p.typicalMs === null ? '' : '~' + dur(p.typicalMs)}</span></div>`,
         );
-        return `<div class="steps">${items.concat(pending).join('')}</div>`;
+        const split = run.where?.location === 'remote' ? ' split' : '';
+        return `<div class="steps${split}">${items.concat(pending).join('')}</div>`;
       }
 
       // How the run's app test suites ran (#1115): at the same time, or one
@@ -1036,14 +1079,34 @@
       }
 
       // Where the run's checks ran (its hook's where file): Tower for the
-      // remote runner, Local for this machine. No badge when unknown.
+      // remote runner, Local for this machine. The server gives a run that
+      // recorded nothing an assumed Local (outlined); only a run that has
+      // not started yet has no where, and no badge.
       function whereBadge(where) {
         if (!where || !where.label) return '';
         const kind = where.location === 'remote' ? 'where-remote' : 'where-local';
-        const title = [where.reason, where.runner ? `runner: ${where.runner}` : '']
+        const macChecks = where.macChecks ?? [];
+        const title = [
+          where.reason,
+          where.runner ? `runner: ${where.runner}` : '',
+          macChecks.length ? `on this Mac: ${macChecks.join(', ')}` : '',
+        ]
           .filter(Boolean)
           .join(' · ');
-        return ` <span class="badge ${kind}" title="${esc(title || where.label)}">${esc(where.label)}</span>`;
+        return ` <span class="badge ${kind}${where.assumed ? ' where-assumed' : ''}" title="${esc(title || where.label)}">${esc(where.label)}</span>`;
+      }
+
+      // Where one check ran, shown only for a remote run, where checks split
+      // between this Mac and the runner. A local run's badge says it all.
+      function stepWhereMark(run, where) {
+        if (run.where?.location !== 'remote' || !where) return '';
+        const title =
+          where.location === 'mixed'
+            ? `parts ran on this Mac, the rest on ${run.where.label}`
+            : where.location === 'remote'
+              ? `ran on ${run.where.label}${run.where.runner ? ` (${run.where.runner})` : ''}`
+              : 'ran on this Mac';
+        return `<span class="where-mark where-${esc(where.location)}" title="${esc(title)}">${esc(where.label)}</span>`;
       }
 
       // A slot taken with `commit-queue acquire` has no run log, so all
@@ -1052,6 +1115,7 @@
         return `<div class="card">
     <div class="card-head">
       <span class="name">${esc(slot.owner)}</span>
+      ${whereBadge(slot.where)}
       ${repoTag(slot.repo)}
       <span class="meta">slot-${esc(slot.slot)} · held <strong>${dur(state.generatedAt - slot.startedAt)}</strong>
         · taken with <span class="mono">commit-queue acquire</span>, so there is no log</span>
@@ -1455,7 +1519,7 @@
         .map(
           (
             r,
-          ) => `<tr><td>${esc(r.name)}</td><td class="mono hide-sm">${esc(r.branch ?? '')}</td>
+          ) => `<tr><td>${esc(r.name)}${whereBadge(r.where)}</td><td class="mono hide-sm">${esc(r.branch ?? '')}</td>
         <td>${exitBadge(r.exitCode)}</td><td class="num">${clock(r.finishedAt)}</td>
         <td class="num">${dur(r.runMs)}</td><td class="num hide-sm">${dur(r.slotWaitMs)}</td>
         <td class="hide-sm">${r.slowestStep ? `${esc(r.slowestStep.name)} (${dur(r.slowestStep.durationMs)})` : '-'}</td></tr>`,
@@ -1755,9 +1819,16 @@
         return listing.groups.flatMap((g) => g.files);
       }
 
+      // The run with id among those the page shows, or undefined.
+      function shownRun(id) {
+        if (!latest) return undefined;
+        return [...latest.running, ...latest.abandoned, ...latest.recent].find((r) => r.id === id);
+      }
+
       async function openReports(id, name, path) {
         Object.assign(viewer, { id, name, path: path ?? null, listing: null });
         $('rv-title').textContent = `Reports · ${name}`;
+        $('rv-where').innerHTML = whereBadge(shownRun(id)?.where);
         $('rv-dir').textContent = '';
         $('rv-nav').innerHTML = '<div class="empty">Loading…</div>';
         $('rv-view-head').innerHTML = '';

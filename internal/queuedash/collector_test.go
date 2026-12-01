@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -250,7 +251,7 @@ func TestCollectorReadsWhereEachRunRan(t *testing.T) {
 	zero := 0
 	dir := filepath.Join(f.queue.Dir(), "runs", commitqueue.RepoKey(testRepo))
 	files := map[string]string{
-		"tower":   `{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok"}`,
+		"tower":   `{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok","macChecks":["Changelog"]}`,
 		"local":   `{"location":"local","runner":"","label":"Local","reason":"auto: camco-ci unreachable"}`,
 		"garbled": `{"location":`,
 	}
@@ -271,14 +272,23 @@ func TestCollectorReadsWhereEachRunRan(t *testing.T) {
 		t.Fatalf("Collect = %v", err)
 	}
 	labels := map[string]string{}
+	assumed := map[string]bool{}
 	for _, r := range scan.Runs {
 		labels[r.Name] = whereLabel(r.Where)
+		assumed[r.Name] = r.Where != nil && r.Where.Assumed
 	}
-	want := map[string]string{"tower": "Tower", "local": "Local", "garbled": "", "unknown": ""}
+	// A run with no where file, or a garbled one, ran here.
+	want := map[string]string{"tower": "Tower", "local": "Local", "garbled": "Local", "unknown": "Local"}
+	wantAssumed := map[string]bool{"garbled": true, "unknown": true}
 	for name, label := range want {
-		if labels[name] != label {
-			t.Errorf("run %s where label = %q, want %q", name, labels[name], label)
+		if labels[name] != label || assumed[name] != wantAssumed[name] {
+			t.Errorf("run %s where = %q (assumed %v), want %q (assumed %v)",
+				name, labels[name], assumed[name], label, wantAssumed[name])
 		}
+	}
+	stored, ok := history.Get(runByName(scan.Runs, "tower").ID)
+	if !ok || stored.Where == nil || !reflect.DeepEqual(stored.Where.MacChecks, []string{"Changelog"}) {
+		t.Errorf("history copy of tower where = %+v, want its mac checks kept", stored.Where)
 	}
 	if len(scan.Runs) != len(want) {
 		t.Errorf("got %d runs, want %d: a where file must not count as a run", len(scan.Runs), len(want))
@@ -290,4 +300,13 @@ func whereLabel(w *Where) string {
 		return ""
 	}
 	return w.Label
+}
+
+func runByName(runs []Run, name string) Run {
+	for _, r := range runs {
+		if r.Name == name {
+			return r
+		}
+	}
+	return Run{}
 }

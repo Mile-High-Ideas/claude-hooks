@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -108,15 +110,23 @@ func TestStatusTextListsHoldersThenTheLineInOrder(t *testing.T) {
 		},
 	}
 	var out bytes.Buffer
-	writeStatusText(&out, "/state", snap, now, noWhere)
+	writeStatusText(&out, buildStatusReport("/state", snap, noWhere), now)
 	text := out.String()
 	for _, want := range []string{"1 of 2 slots held · 2 waiting", "slot-1  issue-1", "app", "1m30s", "#1     issue-2", "other", "#2     issue-3"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("status lacks %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "[") {
-		t.Errorf("status shows a location although none is known:\n%s", text)
+	// The holder recorded nothing, so it runs here; the waiters have not
+	// run yet, so they show no location.
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	if line := lineWith(lines, "issue-1"); !strings.HasSuffix(line, " [Local]") {
+		t.Errorf("holder line %q does not end with [Local]", line)
+	}
+	for _, name := range []string{"issue-2", "issue-3"} {
+		if line := lineWith(lines, name); strings.Contains(line, "[") {
+			t.Errorf("waiter line %q shows a location although it has not run", line)
+		}
 	}
 }
 
@@ -129,15 +139,20 @@ func TestStatusTextLabelsWhereEachRunRuns(t *testing.T) {
 		Held: []commitqueue.Slot{
 			{Number: 1, Name: "remote-run", Repo: "/code/app/.git", StartedAt: now.UnixNano()},
 			{Number: 2, Name: "local-run", Repo: "/code/app/.git", StartedAt: now.UnixNano()},
+			{Number: 3, Name: "unrecorded-run", Repo: "/code/app/.git", StartedAt: now.UnixNano()},
 		},
-		Waiting: []commitqueue.Ticket{{Name: "unknown-run", Repo: "/code/app/.git", QueuedAt: now.UnixNano()}},
+		Waiting: []commitqueue.Ticket{
+			{Name: "unknown-run", Repo: "/code/app/.git", QueuedAt: now.UnixNano()},
+			{Name: "requeued-run", Repo: "/code/app/.git", QueuedAt: now.UnixNano()},
+		},
 	}
 	known := map[string]*queuedash.Where{
-		"remote-run": {Location: "remote", Runner: "camco-ci", Label: "Tower"},
-		"local-run":  {Location: "local", Label: "Local"},
+		"remote-run":   {Location: "remote", Runner: "camco-ci", Label: "Tower"},
+		"local-run":    {Location: "local", Label: "Local"},
+		"requeued-run": {Location: "remote", Runner: "camco-ci", Label: "Tower"},
 	}
 	var out bytes.Buffer
-	writeStatusText(&out, "/state", snap, now, func(name, _ string) *queuedash.Where { return known[name] })
+	writeStatusText(&out, buildStatusReport("/state", snap, knownWhere(known)), now)
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
 	tests := []struct {
 		run  string
@@ -145,6 +160,8 @@ func TestStatusTextLabelsWhereEachRunRuns(t *testing.T) {
 	}{
 		{"remote-run", " [Tower]"},
 		{"local-run", " [Local]"},
+		{"unrecorded-run", " [Local]"},
+		{"requeued-run", " [Tower]"},
 		{"unknown-run", ""},
 	}
 	for _, tt := range tests {
@@ -157,6 +174,66 @@ func TestStatusTextLabelsWhereEachRunRuns(t *testing.T) {
 				t.Errorf("line %q shows a location although none is known", line)
 			}
 		})
+	}
+}
+
+func knownWhere(known map[string]*queuedash.Where) whereLookup {
+	return func(name, _ string) *queuedash.Where { return known[name] }
+}
+
+func TestStatusJSONCarriesWhereEachRunRuns(t *testing.T) {
+	snap := commitqueue.Snapshot{
+		Slots: 2,
+		Held: []commitqueue.Slot{
+			{Number: 1, Name: "remote-run", Repo: "/code/app/.git"},
+			{Number: 2, Name: "unrecorded-run", Repo: "/code/app/.git"},
+		},
+		Waiting: []commitqueue.Ticket{{ID: "t1", Name: "unknown-run", Repo: "/code/app/.git"}},
+	}
+	known := map[string]*queuedash.Where{
+		"remote-run": {Location: "remote", Runner: "camco-ci", Label: "Tower", MacChecks: []string{"Changelog"}},
+	}
+	var out bytes.Buffer
+	if err := writeStatusJSON(&out, buildStatusReport("/state", snap, knownWhere(known))); err != nil {
+		t.Fatalf("writeStatusJSON = %v", err)
+	}
+	var got struct {
+		Dir   string `json:"dir"`
+		Slots int    `json:"slots"`
+		Held  []struct {
+			Slot  int              `json:"slot"`
+			Name  string           `json:"name"`
+			Where *queuedash.Where `json:"where"`
+		} `json:"held"`
+		Waiting []struct {
+			ID    string           `json:"id"`
+			Where *queuedash.Where `json:"where"`
+		} `json:"waiting"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+		t.Fatalf("decode %s: %v", out.String(), err)
+	}
+	if got.Dir != "/state" || got.Slots != 2 || len(got.Held) != 2 || len(got.Waiting) != 1 {
+		t.Fatalf("status JSON = %s", out.String())
+	}
+	tests := []struct {
+		name  string
+		where *queuedash.Where
+		want  *queuedash.Where
+	}{
+		{"recorded holder", got.Held[0].Where, known["remote-run"]},
+		{"unrecorded holder", got.Held[1].Where, queuedash.AssumedLocal()},
+		{"waiter that has not run", got.Waiting[0].Where, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if !reflect.DeepEqual(tt.where, tt.want) {
+				t.Errorf("where = %+v, want %+v", tt.where, tt.want)
+			}
+		})
+	}
+	if got.Held[0].Slot != 1 || got.Held[0].Name != "remote-run" || got.Waiting[0].ID != "t1" {
+		t.Errorf("slot and ticket fields lost: %s", out.String())
 	}
 }
 

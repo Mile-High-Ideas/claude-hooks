@@ -359,23 +359,27 @@ func TestBuildRunCarriesTheRepo(t *testing.T) {
 }
 
 func TestBuildRunCarriesWhereTheChecksRan(t *testing.T) {
-	tower := &Where{Location: "remote", Runner: "camco-ci", Label: "Tower", Reason: "auto: probe ok"}
+	tower := &Where{Location: "remote", Runner: "camco-ci", Label: "Tower", Reason: "auto: probe ok", MacChecks: []string{"Changelog"}}
 	cases := []struct {
 		name     string
+		log      string
 		where    *Where
+		want     *Where
 		wantJSON string
 	}{
-		{"no where file", nil, `"where":null`},
-		{"ran on Tower", tower, `"where":{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok"}`},
+		{"waiting with no where file", "waiting.log", nil, nil, `"where":null`},
+		{"waiting requeued from Tower", "waiting.log", tower, tower, `"where":{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok","macChecks":["Changelog"]}`},
+		{"finished with no where file", "passed.log", nil, AssumedLocal(), `"where":{"location":"local","runner":"","label":"Local","reason":"no location recorded: ran on this Mac","assumed":true}`},
+		{"finished on Tower", "passed.log", tower, tower, `{"name":"Changelog","seq":1,`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			in := runInput(t)
-			in.Text = fixture(t, "waiting.log")
+			in.Text = fixture(t, tc.log)
 			in.Where = tc.where
 			run := BuildRun(in)
-			if !reflect.DeepEqual(run.Where, tc.where) {
-				t.Errorf("Where = %+v, want %+v", run.Where, tc.where)
+			if !reflect.DeepEqual(run.Where, tc.want) {
+				t.Errorf("Where = %+v, want %+v", run.Where, tc.want)
 			}
 			data, err := json.Marshal(run)
 			if err != nil {
@@ -385,5 +389,32 @@ func TestBuildRunCarriesWhereTheChecksRan(t *testing.T) {
 				t.Errorf("run JSON lacks %s:\n%s", tc.wantJSON, data)
 			}
 		})
+	}
+}
+
+func TestBuildRunPlacesEachCheckOfARemoteRun(t *testing.T) {
+	in := runInput(t)
+	in.Text = fixture(t, "passed.log")
+	in.Exit = &ExitInfo{Code: 0, MtimeMs: utc(t, "2026-10-14T15:49:12.4")}
+	in.Where = &Where{Location: "remote", Label: "Tower", MacChecks: []string{"Changelog", "Tests web"}}
+	got := map[string]string{}
+	for _, s := range BuildRun(in).Steps {
+		got[s.Name] = "-"
+		if s.Where != nil {
+			got[s.Name] = s.Where.Label
+		}
+	}
+	want := map[string]string{
+		SetupStep:          "-",
+		"Changelog":        "Local",
+		"Formatting":       "Tower",
+		"Tests":            "Local + Tower",
+		"Tests web":        "Local",
+		"Lint vendor-sync": "Tower",
+		"SRP compliance":   "Tower",
+		FinishStep:         "-",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("step locations = %v, want %v", got, want)
 	}
 }

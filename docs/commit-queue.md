@@ -104,7 +104,8 @@ an earlier run of the same name before it starts. The hook writes it once,
 early in the run:
 
 ```json
-{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok"}
+{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok",
+ "macChecks":["Changelog","Formatting","End-to-end tests mobile","End-to-end tests mobile-android"]}
 ```
 
 - `location`: `remote` or `local`
@@ -113,11 +114,37 @@ early in the run:
   (falls back to the location when empty)
 - `reason`: why the hook chose it, such as `auto: camco-ci unreachable` or
   `forced: CAMCO_PRECOMMIT=remote`
+- `macChecks` (optional): in a remote run, the checks that still ran on this
+  machine, named exactly as the run log's step lines name them (`✅ Changelog
+  (21:09:20, 0ms)` is `Changelog`). Every other check of a remote run ran on
+  the runner. A value that is not a list of strings is ignored, and the rest
+  of the file still counts.
 
-The dashboard shows the label as a badge next to the run's name (purple for
-remote, teal for local), with the reason and runner as its tooltip, and
-`commit-queue status` ends the run's line with `[Tower]` or `[Local]`. With
-no file, or one that does not parse, neither shows anything.
+A run that started with no file, or with one that does not parse, ran on this
+machine: worktrees without remote mode, other repos and runs from before the
+file existed all show `Local`, with the tooltip "no location recorded: ran on
+this Mac", and carry `"assumed": true` in the JSON. A run still waiting for
+its first slot has run nowhere yet and shows no location; a requeued one shows
+where it ran last time.
+
+Where it shows:
+
+- Dashboard: a badge next to the run's name on running cards, slots taken
+  with `commit-queue acquire`, the waiting line, abandoned runs, Recently
+  finished, Slowest runs and the Reports viewer (purple for remote, teal for
+  local, outlined when assumed). The reason, runner and `macChecks` are its
+  tooltip.
+- Per check, in a remote run: each row of the timeline and each check in the
+  running card (pending ones too) is marked `Local` or `Tower`. A group whose
+  parts are split, such as `End-to-end tests` when `macChecks` lists
+  `End-to-end tests mobile`, is marked `Local + Tower`. Setup and finish carry
+  no mark. A local run's badge already says where every check ran.
+- `commit-queue status` ends each run's line with `[Tower]` or `[Local]`, and
+  `status --json` gives each held slot and waiter a `where` object (`null` for
+  a waiter that has not run).
+- `history.jsonl` stores each finished run's `where` and each step's `where`
+  (`{"location":"local"|"remote"|"mixed","label":"..."}`), so the history and
+  statistics keep it after the logs are gone.
 
 ## Dashboard
 

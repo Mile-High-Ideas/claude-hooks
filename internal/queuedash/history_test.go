@@ -3,6 +3,7 @@ package queuedash
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -118,4 +119,69 @@ func lineCount(t *testing.T, path string) int {
 		t.Fatalf("read: %v", err)
 	}
 	return strings.Count(string(data), "\n")
+}
+
+func TestHistoryPersistsWhereEachRunRan(t *testing.T) {
+	tower := &Where{Location: "remote", Runner: "camco-ci", Label: "Tower", MacChecks: []string{"Lint"}}
+	tests := []struct {
+		name        string
+		line        string // a line already in the file; "" to Upsert run instead
+		where       *Where
+		wantLabel   string
+		wantAssumed bool
+		wantStep    string
+	}{
+		{name: "a stored remote run keeps its mac checks", where: tower, wantLabel: "Tower", wantStep: "Local"},
+		{name: "a run stored with no record is assumed local", wantLabel: "Local", wantAssumed: true, wantStep: "Local"},
+		{
+			name:        "an old line with a null where loads as assumed local",
+			line:        `{"id":"a","name":"a","state":"finished","finishedAt":1000,"steps":[{"name":"Lint","result":"passed"}],"where":null}`,
+			wantLabel:   "Local",
+			wantAssumed: true,
+			wantStep:    "Local",
+		},
+		{
+			name:      "an old line with a where and no step locations gets them",
+			line:      `{"id":"a","name":"a","state":"finished","finishedAt":1000,"steps":[{"name":"Lint","result":"passed"}],"where":{"location":"remote","label":"Tower"}}`,
+			wantLabel: "Tower",
+			wantStep:  "Tower",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "history.jsonl")
+			if tt.line != "" {
+				if err := os.WriteFile(path, []byte(tt.line+"\n"), 0o644); err != nil {
+					t.Fatalf("write: %v", err)
+				}
+			} else {
+				h, err := OpenHistory(path)
+				if err != nil {
+					t.Fatalf("OpenHistory = %v", err)
+				}
+				run := finishedRun("a", 1000, true)
+				run.Where = tt.where
+				if _, err := h.Upsert(run); err != nil {
+					t.Fatalf("Upsert = %v", err)
+				}
+			}
+			reopened, err := OpenHistory(path)
+			if err != nil {
+				t.Fatalf("reopen = %v", err)
+			}
+			got, ok := reopened.Get("a")
+			if !ok || got.Where == nil {
+				t.Fatalf("reloaded run = %+v, want one with a where", got)
+			}
+			if got.Where.Label != tt.wantLabel || got.Where.Assumed != tt.wantAssumed {
+				t.Errorf("where = %+v, want label %q assumed %v", got.Where, tt.wantLabel, tt.wantAssumed)
+			}
+			if tt.where != nil && !reflect.DeepEqual(got.Where.MacChecks, tt.where.MacChecks) {
+				t.Errorf("mac checks = %v, want %v", got.Where.MacChecks, tt.where.MacChecks)
+			}
+			if s := got.Steps[0]; s.Where == nil || s.Where.Label != tt.wantStep {
+				t.Errorf("step %s where = %+v, want %q", s.Name, s.Where, tt.wantStep)
+			}
+		})
+	}
 }
