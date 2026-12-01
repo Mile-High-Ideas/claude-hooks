@@ -36,8 +36,9 @@ type E2EConfig struct {
 	LockWaitSeconds int `json:"lockWaitSeconds"`
 	// CachePasses skips a suite that already passed, on this machine, with
 	// the same config and the same staged content under its paths. Passes
-	// are kept next to LockFile, in e2e-passes/, for 30 days. --all-files
-	// runs never use or record them.
+	// are kept next to LockFile, in e2e-passes/, for 30 days, and recorded
+	// whether or not this is set, so --publish-e2e-passes can report them.
+	// --all-files runs never use or record them.
 	CachePasses bool `json:"cachePasses"`
 	// Parallel starts every affected suite at once instead of one after
 	// another. Each suite still takes its own slot, so it needs Slots of at
@@ -163,9 +164,11 @@ type e2eRun struct {
 	// changedFiles is the path of a file listing the staged files, one per
 	// line, or "" under --all-files.
 	changedFiles string
-	// passTree is the staged tree for the pass cache, or "" when caching
-	// is off.
+	// passTree is the staged tree that passes are recorded against, or ""
+	// under --all-files.
 	passTree string
+	// usePasses skips a suite with a recorded pass (CachePasses).
+	usePasses bool
 }
 
 // checkE2E runs each affected suite, in turn or with Parallel all at once,
@@ -246,10 +249,11 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-// newE2ERun starts the check's lock deadline, writes the changed-file list
-// and, with CachePasses, snapshots the staged tree. cleanup removes the list.
+// newE2ERun starts the check's lock deadline and, unless all is set, writes
+// the changed-file list and snapshots the staged tree for the pass record.
+// cleanup removes the list.
 func newE2ERun(files []string, all bool, config E2EConfig) (e2eRun, func(), error) {
-	run := e2eRun{deadline: time.Now().Add(e2eLockWait(config))}
+	run := e2eRun{deadline: time.Now().Add(e2eLockWait(config)), usePasses: config.CachePasses}
 	cleanup := func() {}
 	if !all {
 		path, err := writeChangedFiles(files)
@@ -259,7 +263,7 @@ func newE2ERun(files []string, all bool, config E2EConfig) (e2eRun, func(), erro
 		run.changedFiles = path
 		cleanup = func() { _ = os.Remove(path) }
 	}
-	if config.CachePasses && !all {
+	if !all {
 		tree, err := stagedTree()
 		if err != nil {
 			return run, cleanup, err
@@ -293,7 +297,7 @@ func runOrSkipSuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) e
 		return err
 	}
 	store := e2ePassStore(config)
-	if key != "" && passedBefore(store, key) {
+	if run.usePasses && key != "" && passedBefore(store, key) {
 		printStartTo(w, e2eStepName(suite))
 		printStatusTo(w, e2eStepName(suite), true, "skipped")
 		if !compactMode() {
@@ -337,7 +341,7 @@ func runOrSkipSuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) e
 	return err
 }
 
-// suitePassKey is the suite's pass-cache key, or "" when caching is off.
+// suitePassKey is the suite's pass-record key, or "" under --all-files.
 func suitePassKey(suite E2ESuite, run e2eRun) (string, error) {
 	if run.passTree == "" {
 		return "", nil

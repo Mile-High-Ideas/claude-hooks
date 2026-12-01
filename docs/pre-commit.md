@@ -912,8 +912,9 @@ in `e2eConfig`:
   rebase that left the suite's paths alone, in any worktree. Passes live in
   `e2e-passes/` next to `lockFile` for 30 days. A suite that depends on
   something outside its `paths` (a simulator image, a global tool) can pass
-  on stale inputs, so list everything it reads. `--all-files` never uses or
-  records a pass.
+  on stale inputs, so list everything it reads. Passes are recorded with or
+  without `cachePasses` (it only decides whether they skip a suite), and
+  `--all-files` never uses or records one.
 - **Changed files.** Each suite gets `E2E_CHANGED_FILES`, the path of a file
   listing the staged files, one per line, so it can pick the specs or flows
   they affect. It is unset under `--all-files`: run everything.
@@ -924,6 +925,18 @@ in `e2eConfig`:
   the lock or a slot, so its time is its run, not its wait.
 - **CI.** Run it as its own job with `--check e2e`, and add `e2e` to the
   `--skip` list of the job that runs everything else.
+- **Skipping CI after a local pass.** From a `pre-push` hook,
+  `pre-commit --publish-e2e-passes "$1" --remote-url "$2" [--e2e-suites portal]`
+  posts a `local-e2e/<suite>` success commit status on each pushed commit
+  whose content has a recorded pass for that suite (the same key as the pass
+  cache), and a CI job can skip its run when the pull request's head commit
+  has it. GitHub only takes a status for a commit it has, and `pre-push` runs
+  before the push, so for a new commit it first pushes it to
+  `refs/local-e2e/<sha>`, posts, and deletes that ref: the status is in place
+  before the branch moves and the pull request workflow starts. It posts
+  through `gh api`, reads the hook's stdin, ignores non-GitHub remotes, and
+  does nothing under `CI` or `CLAUDE_CODE_REMOTE` (cloud sessions), so those
+  pushes always get the CI run. It never fails the push.
 - **One suite.** `--check e2e --e2e-suites mobile` (comma-separated names)
   runs only those suites, through the same lock, slots and pass cache, so a
   CI job on a self-hosted machine waits for local runs instead of colliding
