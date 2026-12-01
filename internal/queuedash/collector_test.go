@@ -243,3 +243,51 @@ func dashGet(t *testing.T, url string) string {
 	}
 	return b.String()
 }
+
+func TestCollectorReadsWhereEachRunRan(t *testing.T) {
+	f := newQueueFixture(t)
+	queued := time.Now().Add(-time.Minute)
+	zero := 0
+	dir := filepath.Join(f.queue.Dir(), "runs", commitqueue.RepoKey(testRepo))
+	files := map[string]string{
+		"tower":   `{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok"}`,
+		"local":   `{"location":"local","runner":"","label":"Local","reason":"auto: camco-ci unreachable"}`,
+		"garbled": `{"location":`,
+	}
+	for _, name := range []string{"tower", "local", "garbled", "unknown"} {
+		f.writeRun(name, runLog(name, 4242, queued, true), &zero)
+		if content, ok := files[name]; ok {
+			if err := os.WriteFile(WhereFile(dir, name), []byte(content), 0o644); err != nil {
+				t.Fatalf("write where: %v", err)
+			}
+		}
+	}
+	history, err := OpenHistory(filepath.Join(t.TempDir(), "history.jsonl"))
+	if err != nil {
+		t.Fatalf("OpenHistory = %v", err)
+	}
+	scan, err := NewCollector(f.queue, history, f.alive).Collect(time.Now())
+	if err != nil {
+		t.Fatalf("Collect = %v", err)
+	}
+	labels := map[string]string{}
+	for _, r := range scan.Runs {
+		labels[r.Name] = whereLabel(r.Where)
+	}
+	want := map[string]string{"tower": "Tower", "local": "Local", "garbled": "", "unknown": ""}
+	for name, label := range want {
+		if labels[name] != label {
+			t.Errorf("run %s where label = %q, want %q", name, labels[name], label)
+		}
+	}
+	if len(scan.Runs) != len(want) {
+		t.Errorf("got %d runs, want %d: a where file must not count as a run", len(scan.Runs), len(want))
+	}
+}
+
+func whereLabel(w *Where) string {
+	if w == nil {
+		return ""
+	}
+	return w.Label
+}

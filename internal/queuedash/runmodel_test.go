@@ -1,6 +1,7 @@
 package queuedash
 
 import (
+	"encoding/json"
 	"reflect"
 	"regexp"
 	"strings"
@@ -352,6 +353,36 @@ func TestBuildRunCarriesTheRepo(t *testing.T) {
 			if run.ID != tc.wantID || run.RepoKey != tc.repoKey || run.Repo != tc.repo {
 				t.Errorf("ID=%q RepoKey=%q Repo=%q, want %q %q %q",
 					run.ID, run.RepoKey, run.Repo, tc.wantID, tc.repoKey, tc.repo)
+			}
+		})
+	}
+}
+
+func TestBuildRunCarriesWhereTheChecksRan(t *testing.T) {
+	tower := &Where{Location: "remote", Runner: "camco-ci", Label: "Tower", Reason: "auto: probe ok"}
+	cases := []struct {
+		name     string
+		where    *Where
+		wantJSON string
+	}{
+		{"no where file", nil, `"where":null`},
+		{"ran on Tower", tower, `"where":{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok"}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := runInput(t)
+			in.Text = fixture(t, "waiting.log")
+			in.Where = tc.where
+			run := BuildRun(in)
+			if !reflect.DeepEqual(run.Where, tc.where) {
+				t.Errorf("Where = %+v, want %+v", run.Where, tc.where)
+			}
+			data, err := json.Marshal(run)
+			if err != nil {
+				t.Fatalf("marshal: %v", err)
+			}
+			if !strings.Contains(string(data), tc.wantJSON) {
+				t.Errorf("run JSON lacks %s:\n%s", tc.wantJSON, data)
 			}
 		})
 	}

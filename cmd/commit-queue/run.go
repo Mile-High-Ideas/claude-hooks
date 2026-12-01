@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/milehighideas/claude-hooks/internal/commitqueue"
+	"github.com/milehighideas/claude-hooks/internal/queuedash"
 )
 
 // The run log keeps the line formats of the shell queue it replaces
@@ -51,6 +52,8 @@ func runCommit(name, worktree string, gitArgs []string, slotsFlag int) int {
 	logPath := filepath.Join(dir, name+".log")
 	exitPath := filepath.Join(dir, name+".exit")
 	_ = os.Remove(exitPath)
+	// A re-run of the name must not show where the last one ran.
+	_ = os.Remove(queuedash.WhereFile(dir, name))
 	logFile, err := os.Create(logPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -91,8 +94,13 @@ func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, 
 	ref := commitqueue.RunRef{Name: name, Repo: repo.CommonDir}
 	defer func() { _ = q.ClearControl(ref) }()
 	// Mark the commit as this run's, for `commit-queue require` in its hooks,
-	// and hand the hooks the run's control file (steps to skip).
-	env = append(env, runMarkerEnv+"="+name, ControlEnv+"="+q.ControlPath(ref))
+	// hand the hooks the run's control file (steps to skip), and tell them
+	// where to record where their checks run.
+	env = append(env,
+		runMarkerEnv+"="+name,
+		ControlEnv+"="+q.ControlPath(ref),
+		WhereFileEnv+"="+queuedash.WhereFile(runsDir(q, repo), name),
+	)
 
 	// One subscription for the whole run, so a signal between attempts is
 	// never left to the default action, which would skip the exit file.
@@ -127,6 +135,11 @@ func signalContext(sigs <-chan os.Signal) (context.Context, context.CancelFunc) 
 // ControlEnv names the variable that tells a run's hooks where its control
 // file is, so pre-commit can read the steps to skip.
 const ControlEnv = "COMMIT_QUEUE_CONTROL"
+
+// WhereFileEnv names the variable that tells a run's hooks where to write
+// the run's where file (queuedash.Where as JSON), so the dashboard and
+// status can show where the checks ran.
+const WhereFileEnv = "COMMIT_QUEUE_WHERE_FILE"
 
 // commitAttempt waits for a slot, moving to position moveTo first when it is
 // above zero, runs the commit, and frees the slot. When a stop ended the

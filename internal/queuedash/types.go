@@ -131,6 +131,9 @@ type Run struct {
 	// skip (commit-queue skip, or the dashboard).
 	SkipRequested []string  `json:"skipRequested"`
 	Steps         []RunStep `json:"steps"`
+	// Where is where the run's checks ran (Tower or Local), from its
+	// where file; nil when the hook wrote none.
+	Where *Where `json:"where"`
 }
 
 // ExitInfo is a run's exit file: its code and when it was written.
@@ -150,7 +153,9 @@ type RunInput struct {
 	LogMtimeMs int64
 	Exit       *ExitInfo
 	// SlotHeld is whether the queue shows this run holding a slot now.
-	SlotHeld      bool
+	SlotHeld bool
+	// Where is the run's where file, if it has one.
+	Where         *Where
 	NowMs         int64
 	IsRunnerAlive func(pid int) bool
 }
@@ -275,8 +280,10 @@ type WaitingView struct {
 	Branch   *string `json:"branch"`
 	Subject  *string `json:"subject"`
 	Worktree *string `json:"worktree"`
-	QueuedAt int64   `json:"queuedAt"`
-	WaitMs   int64   `json:"waitMs"`
+	// Where is where a requeued run's checks ran last time, if known.
+	Where    *Where `json:"where"`
+	QueuedAt int64  `json:"queuedAt"`
+	WaitMs   int64  `json:"waitMs"`
 }
 
 // HistoryCounts is how much the history holds.

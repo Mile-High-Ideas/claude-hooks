@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/milehighideas/claude-hooks/internal/commitqueue"
+	"github.com/milehighideas/claude-hooks/internal/queuedash"
 )
 
 func TestCommitHeader(t *testing.T) {
@@ -107,11 +108,83 @@ func TestStatusTextListsHoldersThenTheLineInOrder(t *testing.T) {
 		},
 	}
 	var out bytes.Buffer
-	writeStatusText(&out, "/state", snap, now)
+	writeStatusText(&out, "/state", snap, now, noWhere)
 	text := out.String()
 	for _, want := range []string{"1 of 2 slots held · 2 waiting", "slot-1  issue-1", "app", "1m30s", "#1     issue-2", "other", "#2     issue-3"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("status lacks %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "[") {
+		t.Errorf("status shows a location although none is known:\n%s", text)
+	}
+}
+
+func noWhere(string, string) *queuedash.Where { return nil }
+
+func TestStatusTextLabelsWhereEachRunRuns(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	snap := commitqueue.Snapshot{
+		Slots: 2,
+		Held: []commitqueue.Slot{
+			{Number: 1, Name: "remote-run", Repo: "/code/app/.git", StartedAt: now.UnixNano()},
+			{Number: 2, Name: "local-run", Repo: "/code/app/.git", StartedAt: now.UnixNano()},
+		},
+		Waiting: []commitqueue.Ticket{{Name: "unknown-run", Repo: "/code/app/.git", QueuedAt: now.UnixNano()}},
+	}
+	known := map[string]*queuedash.Where{
+		"remote-run": {Location: "remote", Runner: "camco-ci", Label: "Tower"},
+		"local-run":  {Location: "local", Label: "Local"},
+	}
+	var out bytes.Buffer
+	writeStatusText(&out, "/state", snap, now, func(name, _ string) *queuedash.Where { return known[name] })
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	tests := []struct {
+		run  string
+		want string
+	}{
+		{"remote-run", " [Tower]"},
+		{"local-run", " [Local]"},
+		{"unknown-run", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.run, func(t *testing.T) {
+			line := lineWith(lines, tt.run)
+			if tt.want != "" && !strings.HasSuffix(line, tt.want) {
+				t.Errorf("line %q does not end with %q", line, tt.want)
+			}
+			if tt.want == "" && strings.Contains(line, "[") {
+				t.Errorf("line %q shows a location although none is known", line)
+			}
+		})
+	}
+}
+
+func lineWith(lines []string, name string) string {
+	for _, l := range lines {
+		if strings.Contains(l, name) {
+			return l
+		}
+	}
+	return ""
+}
+
+func TestWhereReaderReadsTheRunsWhereFile(t *testing.T) {
+	q, err := commitqueue.New(commitqueue.Options{Dir: t.TempDir(), Slots: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := "/code/app/.git"
+	dir := runsDir(q, repoInfo{Key: commitqueue.RepoKey(repo)})
+	writeFile(t, queuedash.WhereFile(dir, "issue-1"), `{"location":"remote","runner":"camco-ci","label":"Tower","reason":"auto: probe ok"}`)
+	writeFile(t, queuedash.WhereFile(dir, "issue-2"), `garbled`)
+	read := whereReader(q)
+	if got := whereTag(read("issue-1", repo)); got != " [Tower]" {
+		t.Errorf("issue-1 tag = %q, want [Tower]", got)
+	}
+	for _, name := range []string{"issue-2", "issue-3"} {
+		if got := read(name, repo); got != nil {
+			t.Errorf("%s where = %+v, want nil", name, got)
 		}
 	}
 }
