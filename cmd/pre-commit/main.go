@@ -28,6 +28,10 @@ var (
 	appFilter   string
 	skipFilter  string
 	e2eSuites   string
+	// publishRemote and publishURL are the pre-push hook's remote name and
+	// URL for --publish-e2e-passes.
+	publishRemote string
+	publishURL    string
 )
 
 func init() {
@@ -41,6 +45,8 @@ func init() {
 	flag.StringVar(&appFilter, "app", "", "Check only these apps from .pre-commit.json (comma-separated), e.g. --check tests --app web")
 	flag.StringVar(&skipFilter, "skip", "", "Turn off these features (comma-separated .pre-commit.json names) and run the rest")
 	flag.StringVar(&e2eSuites, "e2e-suites", "", "Run only these end-to-end suites (comma-separated e2eConfig names), e.g. --check e2e --e2e-suites mobile")
+	flag.StringVar(&publishRemote, "publish-e2e-passes", "", "From a pre-push hook: post a local-e2e/<suite> commit status for each pushed commit with a recorded end-to-end pass, then exit. Takes the remote name; reads the hook's stdin. Limit the suites with --e2e-suites")
+	flag.StringVar(&publishURL, "remote-url", "", "The pushed remote's URL, for --publish-e2e-passes (the pre-push hook's second argument); defaults to git remote get-url")
 	flag.BoolVar(&allFiles, "all-files", false, "Run the full suite over every tracked file instead of the staged ones (no commit: skips branchProtection, changelog, lintStaged, tiersGen, linguiExtract)")
 	flag.BoolVar(&verboseFlag, "verbose", false, "Print full per-app output even when reports are being written. Default: compact status lines when report-dir is set.")
 }
@@ -276,6 +282,11 @@ func main() {
 		os.Exit(2)
 	}
 
+	if publishRemote != "" {
+		runPublishE2EPasses()
+		return
+	}
+
 	// Acquire exclusive lock to prevent concurrent pre-commit runs. An
 	// --all-files audit makes no commit, so it has nothing to serialize.
 	var lockFile *os.File
@@ -305,6 +316,25 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// runPublishE2EPasses handles --publish-e2e-passes. It never fails: a
+// pre-push hook must not block a push over a status it could not post.
+func runPublishE2EPasses() {
+	config, err := loadConfig()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pre-push: load .pre-commit.json: %v\n", err)
+		return
+	}
+	url := publishURL
+	if url == "" {
+		url, err = gitOutputString("remote", "get-url", "--push", publishRemote)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "pre-push: %v\n", err)
+			return
+		}
+	}
+	publishE2EPasses(os.Stderr, publishRemote, url, os.Stdin, withNamedSuites(config.E2E, e2eSuites), newPassPublisher(os.Stderr))
 }
 
 // getLockPath returns a temp file path unique to the current git repo.

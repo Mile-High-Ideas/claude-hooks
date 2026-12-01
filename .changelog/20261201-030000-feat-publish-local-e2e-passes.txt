@@ -1,0 +1,1 @@
+feat: post a local-e2e/<suite> commit status from a pre-push hook for suites that passed locally on the pushed content, so CI can skip them
