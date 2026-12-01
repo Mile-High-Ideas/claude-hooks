@@ -902,6 +902,15 @@ in `e2eConfig`:
   log says what e2e waits for (`⏸ End-to-end tests start after: ...`), and the
   step starts when the wait ends. `--check e2e` starts at once. A name that
   is not a feature, or `e2e` itself, fails at config load.
+- **Suite order.** Under `parallel`, a suite with `"startAfter": ["portal"]`
+  (suite names) waits for those suites to finish, pass or fail, before it
+  takes a slot. Use it when two suites are too heavy for the machine at once,
+  such as an Android Gradle build and APK install alongside a Playwright run:
+  the rest of the suites still overlap. It may name only suites listed before
+  it in `suites`, which keeps the order acyclic and matches sequential runs.
+  A named suite that is not running in this invocation (not affected, another
+  OS, outside `--e2e-suites`) is not waited for. The log says
+  `⏸ End-to-end tests <suite> starts after: ...`.
 - **OS.** A suite with `os` runs only on those `runtime.GOOS` values and is
   skipped silently elsewhere, so a simulator suite can share a config with
   Linux CI.
