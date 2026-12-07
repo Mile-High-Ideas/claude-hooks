@@ -91,11 +91,18 @@ commit-queue skip issue-12 "Tests mobile" "End-to-end tests"
   content and no `local-e2e/<suite>` status is posted for it: e2e runs on the
   release commit / merge to main instead. The run's log says
   `[run-commit] skipping on request: End-to-end tests`, and the dashboard
-  marks the run **e2e skipped**, in the history too. A running run gets the
-  toggle only while every e2e suite would still see it: on a run whose checks
-  went to a remote runner, the runner's checks have only the skip list the
-  commit started with, so neither the toggle nor a step's skip button is
-  offered for them.
+  marks the run **e2e skipped**, in the history too.
+
+  A running run gets the toggle too, until its e2e is over. A suite not yet
+  started never starts (also one still waiting for the e2e lock). A running
+  one gets SIGTERM on its whole process group, then SIGKILL after 20s, which
+  gives its teardown time to stop the servers it started. It is reported as
+  skipped, not failed, records no pass, and the commit goes on with its other
+  checks. A suite that already finished keeps its result. On a run whose
+  checks went to a remote worker this needs the hook to keep the remote
+  checks' control file current (`liveSkips` below). Without that, the remote
+  checks have only the skip list the commit started with, so the toggle and
+  the step skip buttons are offered only for the checks on this machine.
 
 These requests travel in `<state>/control/<repo>/<name>.json`. The runner
 passes its path to the hooks as `COMMIT_QUEUE_CONTROL`, and removes it when
@@ -134,6 +141,10 @@ early in the run:
   (21:09:20, 0ms)` is `Changelog`). Every other check of a remote run ran on
   the runner. A value that is not a list of strings is ignored, and the rest
   of the file still counts.
+- `liveSkips` (optional): `true` when the remote checks read skips asked
+  while the run goes on. The hook does this by giving them a control file
+  of their own on the worker and keeping it a copy of this run's (see below).
+  Without it the dashboard offers a mid-run skip only for `macChecks`.
 
 A run that started with no file, or with one that does not parse, ran on this
 machine: worktrees without remote mode, other repos and runs from before the
@@ -364,3 +375,35 @@ reads old and new logs:
 ...git commit and pre-commit output...
 [commit-slot] issue-12 released slot-1
 ```
+
+### Skips asked mid-run on a remote worker
+
+pre-commit reads its skip list from the file `COMMIT_QUEUE_CONTROL` names,
+rereading it every second, and from `COMMIT_QUEUE_SKIP`. For checks that run
+on a worker, claude-hooks does both halves; a repository's glue only calls
+them:
+
+1. On the worker, the runner script (sent behind `commit-queue worker lib`)
+   calls `worker_use_control` right after `worker_acquire_slot`. It exports
+   `COMMIT_QUEUE_CONTROL=<root>/slot-<n>.control.json` for the checks, removes
+   a file an earlier run left there, and prints
+   `[worker] control file: <path>`. `worker_release_slot` removes the file.
+2. On this machine, next to the ssh that runs the worker, the hook starts
+
+   ```bash
+   commit-queue worker sync-control --host "$host" --watch "$output_file" \
+     --ssh-option ControlPath=/tmp/precommit-ssh-%C &
+   ```
+
+   where `$output_file` is where the run's output streams in. Once that
+   output names the worker's control file, it copies this run's control file
+   there every 2s while it changes (a missing file as `{}`; a file that does
+   not parse is skipped), through a temporary name and a rename over the
+   shared connection, and sets `"liveSkips": true` in the run's where file.
+   It prints nothing and exits 0. Stop it with SIGTERM, then `wait`, before
+   the run's last report copy: it finishes a copy in progress first.
+3. Keep forwarding `COMMIT_QUEUE_SKIP` over ssh too: it holds the skips asked
+   before the commit started, before the first copy arrives.
+
+Nothing here names a repository, a worker or a step: any step a skip names
+works, as it does on this machine.

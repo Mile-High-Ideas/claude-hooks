@@ -1001,14 +1001,25 @@
         return (steps ?? []).some((name) => name === E2E_STEP || name.startsWith(`${E2E_STEP} `));
       }
 
-      // Whether a skip asked now reaches step. A remote run's checks on its
-      // runner got the skip list once, when the commit started; only the
-      // checks on this Mac read later skips.
+      // Whether a skip asked now reaches step. Checks on this machine read the
+      // run's control file as it changes. A remote worker's checks read it
+      // too when the hook keeps a copy there (where.liveSkips); otherwise they
+      // got the skip list once, when the commit started, and only the checks
+      // on this Mac (where.macChecks) take a later skip.
       function skippableNow(run, step) {
-        if (run.where?.location !== 'remote') return true;
+        if (run.where?.location !== 'remote' || run.where.liveSkips) return true;
         return (run.where.macChecks ?? []).some(
           (check) => step === check || step.startsWith(`${check} `),
         );
+      }
+
+      // Whether a running run's e2e is over: it has e2e steps, none still
+      // running and none still to come, so a skip would change nothing.
+      function e2eFinished(run) {
+        const isE2E = (name) => namesE2E([name]);
+        const seen = (run.steps ?? []).filter((s) => isE2E(s.name));
+        if (!seen.length || seen.some((s) => s.result === 'running')) return false;
+        return !(run.pending ?? []).some((p) => isE2E(p.name));
       }
 
       // "e2e skipped" on a run whose e2e someone asked to skip: no e2e pass
@@ -1027,7 +1038,7 @@
         // skip already asked can still be taken back.
         if (!run.hasE2E && !asked) return '';
         if (asked && !waiting) return '';
-        if (!asked && !waiting && !skippableNow(run, E2E_STEP)) return '';
+        if (!asked && !waiting && (!skippableNow(run, E2E_STEP) || e2eFinished(run))) return '';
         const title = asked
           ? 'Run this commit\'s e2e suites after all'
           : 'Skip every e2e suite of this commit; no e2e pass is recorded for its content';

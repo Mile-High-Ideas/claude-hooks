@@ -235,3 +235,39 @@ func TestSweepWithNoRootDoesNothing(t *testing.T) {
 		t.Errorf("output = %q, want a quiet success", out)
 	}
 }
+
+func TestUseControlGivesTheSlotItsOwnControlFile(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "precommit")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := filepath.Join(root, "slot-1.control.json")
+	if err := os.WriteFile(stale, []byte(`{"skip":["Lint"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	out := runLib(t, `trap worker_release_slot EXIT
+worker_use_control && echo "used without a slot"
+worker_acquire_slot "$ROOT" 2
+worker_use_control
+echo "env=$COMMIT_QUEUE_CONTROL"
+[ -e "$COMMIT_QUEUE_CONTROL" ] && echo "stale file kept"
+echo '{"skip":["Tests web"]}' > "$COMMIT_QUEUE_CONTROL"
+bash -c 'echo "child sees $COMMIT_QUEUE_CONTROL"'`, "ROOT="+root)
+
+	real, _ := filepath.EvalSymlinks(root)
+	want := real + "/slot-1.control.json"
+	for _, line := range []string{"[worker] control file: " + want, "env=" + want, "child sees " + want} {
+		if !strings.Contains(out, line) {
+			t.Errorf("output lacks %q:\n%s", line, out)
+		}
+	}
+	for _, bad := range []string{"used without a slot", "stale file kept"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("output says %q:\n%s", bad, out)
+		}
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Errorf("the control file outlived the run: %v", err)
+	}
+}

@@ -27,6 +27,7 @@ const workerUsage = `usage:
   commit-queue worker pick [--needs a,b] [--prefer a,b] [--when-busy local|wait] [--timeout 4s] [--json] [--file <workers.json>]
   commit-queue worker list [--json] [--file <workers.json>]
   commit-queue worker lib
+  commit-queue worker sync-control --host <h> --watch <run output> [--every 2s] [--ssh-option K=V]...
 
 pick prints shell assignments (WORKER_NAME is empty when the run should stay
 local) and exits 3 when there is no workers file.
@@ -46,6 +47,8 @@ func runWorker(args []string, out, errOut io.Writer) int {
 	case "lib":
 		say(out, "%s", workerpool.Lib)
 		return 0
+	case "sync-control":
+		return workerSyncControl(args[1:], errOut)
 	default:
 		say(errOut, "unknown worker command %q\n%s", args[0], workerUsage)
 		return 2
