@@ -2,7 +2,9 @@ package commitqueue
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"time"
 )
 
@@ -74,7 +76,7 @@ func (q *Queue) enqueue(c Caller) (Ticket, []Reclaimed, error) {
 		Repo:      c.Repo,
 		PID:       c.waiterPID(),
 		QueuedAt:  now,
-		LocalOnly: c.LocalOnly,
+		Scheduled: c.Scheduled,
 	}
 	var reclaimed []Reclaimed
 	err := q.withLock(func() error {
@@ -135,6 +137,12 @@ func (q *Queue) tryGrant(t Ticket, c Caller) (*Slot, int, []Reclaimed, error) {
 			slot.Number = free[position-1]
 		}
 		if err := writeNewJSON(q.pathOf(slot), slot); err != nil {
+			// Another process took this slot first: a runner from before
+			// targets serves the line by plain position and can reach the
+			// same slot number. Wait for the next check rather than fail.
+			if errors.Is(err, fs.ErrExist) {
+				return nil
+			}
 			return err
 		}
 		granted = &slot

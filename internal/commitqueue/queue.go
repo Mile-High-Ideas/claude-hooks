@@ -68,9 +68,11 @@ type Ticket struct {
 	Repo     string `json:"repo"`
 	PID      int    `json:"pid"`
 	QueuedAt int64  `json:"queuedAt"` // unix nanoseconds; the serving order
-	// LocalOnly keeps the run on this machine's slots: its hook does not
-	// take a target (commitQueue.targets), or it is not a commit.
-	LocalOnly bool `json:"localOnly,omitempty"`
+	// Scheduled lets the queue send the run to any target (its repository
+	// set commitQueue.targets). Without it the run takes one of this
+	// machine's slots, which is also what a ticket written before targets
+	// existed means.
+	Scheduled bool `json:"scheduled,omitempty"`
 	// EnqueuedAt is when the ticket really joined, set once a reorder moves
 	// QueuedAt away from it. Zero means QueuedAt is still the arrival.
 	EnqueuedAt int64 `json:"enqueuedAt,omitempty"`
@@ -124,10 +126,10 @@ type Caller struct {
 	// Acquire, so a waiter that is killed leaves a ticket that is reaped
 	// rather than one that blocks the line. Zero means this process.
 	WaiterPID int
-	// LocalOnly keeps the caller on this machine's slots, never a remote
-	// worker: for work that is not a commit, and for a repository whose
-	// hook does not take COMMIT_QUEUE_TARGET.
-	LocalOnly bool
+	// Scheduled lets the queue send the caller to a remote worker, for a
+	// repository whose hook takes COMMIT_QUEUE_TARGET. Otherwise it takes
+	// one of this machine's slots.
+	Scheduled bool
 }
 
 func (c Caller) slotPID() int {

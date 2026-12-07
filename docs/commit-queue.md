@@ -308,6 +308,10 @@ Runs of a repository that has not opted in, and slots taken with
 `commit-queue acquire`, always take one of this machine's slots. They are
 first come, first served among themselves, as before. Their hook gets no
 `COMMIT_QUEUE_TARGET` unless a person pinned the run.
+So are tickets written by a `commit-queue` from before targets: a runner
+upgraded while others wait keeps serving them in order. If an older runner
+and a newer one reach for the same slot at once, the one that loses waits
+for the next check instead of failing.
 
 Pin a waiting run from the dashboard's target menu, next to its Cancel button,
 or from the command line:
