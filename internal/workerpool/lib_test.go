@@ -100,8 +100,10 @@ func TestTakeoverRaceHasOneWinner(t *testing.T) {
 	root := t.TempDir()
 	writePID(t, filepath.Join(root, "slot-1.lock"), deadPID(t))
 	journal := filepath.Join(t.TempDir(), "journal")
-	body := `trap worker_release_slot EXIT; worker_acquire_slot "$ROOT" 1; echo "start $$" >>"$JOURNAL"; sleep 0.3; echo "end $$" >>"$JOURNAL"`
-	env := []string{"ROOT=" + root, "JOURNAL=" + journal, "WORKER_TEST_TAKEOVER_DELAY=0.2"}
+	traces := t.TempDir()
+	body := `exec 9>"$TRACES/$$"; BASH_XTRACEFD=9; PS4='+ $(date +%s.%N) '; set -x
+trap worker_release_slot EXIT; worker_acquire_slot "$ROOT" 1; echo "start $$" >>"$JOURNAL"; sleep 0.3; echo "end $$" >>"$JOURNAL"`
+	env := []string{"ROOT=" + root, "JOURNAL=" + journal, "TRACES=" + traces, "WORKER_TEST_TAKEOVER_DELAY=0.2"}
 	a, b := libCmd(t, body, env...), libCmd(t, body, env...)
 	if err := a.Start(); err != nil {
 		t.Fatal(err)
@@ -126,6 +128,11 @@ func TestTakeoverRaceHasOneWinner(t *testing.T) {
 	for i := 0; i < 4; i += 2 {
 		start, end := strings.TrimPrefix(lines[i], "start "), strings.TrimPrefix(lines[i+1], "end ")
 		if !strings.HasPrefix(lines[i], "start ") || start != end {
+			entries, _ := os.ReadDir(traces)
+			for _, e := range entries {
+				trace, _ := os.ReadFile(filepath.Join(traces, e.Name()))
+				t.Logf("trace of %s:\n%s", e.Name(), trace)
+			}
 			t.Fatalf("journal = %q: the two runs held the slot at once", lines)
 		}
 	}
