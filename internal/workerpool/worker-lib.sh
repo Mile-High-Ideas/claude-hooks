@@ -12,6 +12,12 @@
 #   worker_release_slot                  free it; call it from the runner's
 #                                        EXIT trap (the library sets no trap,
 #                                        so it never replaces the runner's)
+#   worker_use_control                   give this slot's checks a control
+#                                        file of their own (exports
+#                                        COMMIT_QUEUE_CONTROL), which the Mac's
+#                                        `commit-queue worker sync-control`
+#                                        keeps a copy of the run's in, so a
+#                                        skip asked mid-run reaches them
 #   worker_slot_held <root> <n>          a live run holds slot <n>
 #   worker_cpus                          this machine's CPU count
 #   worker_apply_slot_limits <slots>     cap each tool's workers to one slot's
@@ -26,6 +32,7 @@
 
 WORKER_SLOT=""
 WORKER_LOCK=""
+WORKER_CONTROL=""
 
 worker_log() {
   echo "[worker] $*"
@@ -97,8 +104,25 @@ worker_acquire_slot() {
 }
 
 worker_release_slot() {
+  [ -n "$WORKER_CONTROL" ] && rm -f "$WORKER_CONTROL" "$WORKER_CONTROL.tmp"
+  WORKER_CONTROL=""
   [ -n "$WORKER_LOCK" ] && rm -rf "$WORKER_LOCK"
   WORKER_LOCK=""
+}
+
+# Points this run's checks (pre-commit reads COMMIT_QUEUE_CONTROL every
+# second) at a control file of the slot's own, next to its lock:
+# <root>/slot-<n>.control.json. A file left by an earlier run is removed
+# first; until the Mac sends a copy the file is missing, which is an empty
+# skip list. The "[worker] control file: <path>" line tells
+# `commit-queue worker sync-control` on the Mac where to write. Call it after
+# worker_acquire_slot.
+worker_use_control() {
+  [ -n "$WORKER_LOCK" ] || return 1
+  WORKER_CONTROL="${WORKER_LOCK%.lock}.control.json"
+  rm -f "$WORKER_CONTROL" "$WORKER_CONTROL.tmp"
+  export COMMIT_QUEUE_CONTROL="$WORKER_CONTROL"
+  worker_log "control file: $WORKER_CONTROL"
 }
 
 # True when a live run holds slot <n>'s lock.

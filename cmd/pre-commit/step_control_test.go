@@ -37,6 +37,7 @@ func useSteps(t *testing.T, skip ...string) (*stepControl, func(...string)) {
 	control := newStepControl(path, nil)
 	control.refresh = 0
 	control.grace = 200 * time.Millisecond
+	control.e2eGrace = 200 * time.Millisecond
 	previous := steps
 	steps = control
 	t.Cleanup(func() { steps = previous })

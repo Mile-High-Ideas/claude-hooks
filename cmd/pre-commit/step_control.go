@@ -34,6 +34,8 @@ type stepControl struct {
 	refresh time.Duration
 	// grace is how long a skipped step's processes get after SIGTERM.
 	grace time.Duration
+	// e2eGrace is the same for an e2e suite (e2eSkipGrace).
+	e2eGrace time.Duration
 
 	mu      sync.Mutex
 	readAt  time.Time
@@ -44,12 +46,13 @@ type stepControl struct {
 
 func newStepControl(path string, fixed []string) *stepControl {
 	return &stepControl{
-		path:    path,
-		fixed:   fixed,
-		refresh: time.Second,
-		grace:   3 * time.Second,
-		running: map[string][]*exec.Cmd{},
-		skipped: map[string]bool{},
+		path:     path,
+		fixed:    fixed,
+		refresh:  time.Second,
+		grace:    3 * time.Second,
+		e2eGrace: e2eSkipGrace,
+		running:  map[string][]*exec.Cmd{},
+		skipped:  map[string]bool{},
 	}
 }
 
@@ -156,28 +159,46 @@ func (c *stepControl) wasSkipped(step string) bool {
 }
 
 // endSkippedSteps ends every running step now on the skip list: SIGTERM to
-// its process groups, then SIGKILL after grace.
+// its process groups, then SIGKILL after its grace. The running steps are
+// copied first: skipRequested may reread the control file, and the map
+// must not be ranged over while track changes it.
 func (c *stepControl) endSkippedSteps() {
-	var ending []*exec.Cmd
 	c.mu.Lock()
-	for step, cmds := range c.running {
-		if c.skipped[step] {
-			continue
-		}
-		c.mu.Unlock()
-		requested := c.skipRequested(step)
-		c.mu.Lock()
-		if requested {
-			c.skipped[step] = true
-			ending = append(ending, cmds...)
+	candidates := make([]string, 0, len(c.running))
+	for step := range c.running {
+		if !c.skipped[step] {
+			candidates = append(candidates, step)
 		}
 	}
 	c.mu.Unlock()
-	c.endGroups(ending)
+	for _, step := range candidates {
+		if !c.skipRequested(step) {
+			continue
+		}
+		c.mu.Lock()
+		cmds := slices.Clone(c.running[step])
+		c.skipped[step] = true
+		c.mu.Unlock()
+		c.endGroups(cmds, c.graceFor(step))
+	}
+}
+
+// e2eSkipGrace is how long a skipped e2e suite gets after SIGTERM: its
+// teardown stops the servers it started (a web server, a local backend, an
+// emulator connection) and frees their ports, which takes longer than a
+// test runner needs.
+const e2eSkipGrace = 20 * time.Second
+
+// graceFor is how long step's processes get between SIGTERM and SIGKILL.
+func (c *stepControl) graceFor(step string) time.Duration {
+	if strings.HasPrefix(step, commitqueue.EndToEndStep+" ") {
+		return c.e2eGrace
+	}
+	return c.grace
 }
 
 // endGroups sends each group SIGTERM, and SIGKILL after grace.
-func (c *stepControl) endGroups(cmds []*exec.Cmd) {
+func (c *stepControl) endGroups(cmds []*exec.Cmd, grace time.Duration) {
 	if len(cmds) == 0 {
 		return
 	}
@@ -185,7 +206,7 @@ func (c *stepControl) endGroups(cmds []*exec.Cmd) {
 		_ = terminateProcessGroup(cmd)
 	}
 	go func() {
-		time.Sleep(c.grace)
+		time.Sleep(grace)
 		for _, cmd := range cmds {
 			_ = killProcessGroup(cmd)
 		}
@@ -205,13 +226,14 @@ func (c *stepControl) killAll() {
 	}
 }
 
-// watch ends skipped steps as skips arrive, every refresh, until done
-// closes. It does nothing when no control file was handed over.
+// watch ends skipped steps as skips arrive, every refresh (at least every
+// 100ms), until done closes. It does nothing when no control file was
+// handed over.
 func (c *stepControl) watch(done <-chan struct{}) {
 	if c.path == "" {
 		return
 	}
-	ticker := time.NewTicker(c.refresh)
+	ticker := time.NewTicker(max(c.refresh, 100*time.Millisecond))
 	defer ticker.Stop()
 	for {
 		select {

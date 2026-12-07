@@ -45,6 +45,16 @@ func TestParseWhere(t *testing.T) {
 			want: &Where{Location: "remote", Label: "Tower", MacChecks: []string{"Changelog", "Formatting", "End-to-end tests mobile"}},
 		},
 		{
+			name: "a worker that takes skips mid-run",
+			data: `{"location":"remote","runner":"m1-ci","label":"M1","liveSkips":true}`,
+			want: &Where{Location: "remote", Runner: "m1-ci", Label: "M1", LiveSkips: true},
+		},
+		{
+			name: "garbled liveSkips keeps the location and means no",
+			data: `{"location":"remote","label":"Tower","liveSkips":"yes"}`,
+			want: &Where{Location: "remote", Label: "Tower"},
+		},
+		{
 			name: "empty mac checks",
 			data: `{"location":"remote","label":"Tower","macChecks":[]}`,
 			want: &Where{Location: "remote", Label: "Tower"},

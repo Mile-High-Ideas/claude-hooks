@@ -415,7 +415,13 @@ const E2EChangedFilesEnv = "E2E_CHANGED_FILES"
 // wait so the suite's time on the dashboard is its run, not its queue.
 func runE2ESuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) (string, error) {
 	paths := e2eLockPaths(config)
-	lock, index, err := waitForE2ELock(w, paths, run.deadline)
+	lock, index, err := waitForE2ELockUnlessSkipped(w, paths, run.deadline, e2eStepName(suite))
+	if errors.Is(err, errStepSkipped) {
+		// Asked while waiting for the lock: print it as skipped, as
+		// beginStep does for a skip that came before the start.
+		beginStep(w, e2eStepName(suite))
+		return "", errStepSkipped
+	}
 	if err != nil {
 		return "", err
 	}
@@ -500,6 +506,14 @@ func runWithTimeout(step, dir string, env map[string]string, timeout time.Durati
 // the files are never removed, so a waiting process always locks the same
 // files.
 func waitForE2ELock(w io.Writer, paths []string, deadline time.Time) (*os.File, int, error) {
+	return waitForE2ELockUnlessSkipped(w, paths, deadline, "")
+}
+
+// waitForE2ELockUnlessSkipped is waitForE2ELock that gives up with
+// errStepSkipped as soon as step is asked to be skipped, so a suite still
+// queued behind another e2e run does not hold the commit until it gets
+// the lock only to be skipped.
+func waitForE2ELockUnlessSkipped(w io.Writer, paths []string, deadline time.Time, step string) (*os.File, int, error) {
 	if err := os.MkdirAll(filepath.Dir(paths[0]), 0o755); err != nil {
 		return nil, 0, fmt.Errorf("create e2e lock dir: %w", err)
 	}
@@ -509,6 +523,9 @@ func waitForE2ELock(w io.Writer, paths []string, deadline time.Time) (*os.File, 
 			if lock, err := tryLockFile(path); err == nil {
 				return lock, index, nil
 			}
+		}
+		if step != "" && steps.skipRequested(step) {
+			return nil, 0, errStepSkipped
 		}
 		if time.Now().After(deadline) {
 			return nil, 0, fmt.Errorf("other end-to-end runs held %s past this check's lock wait", strings.Join(paths, ", "))

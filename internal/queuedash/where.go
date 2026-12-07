@@ -52,6 +52,12 @@ type Where struct {
 	// machine, exactly as the log's step lines name them. Every other check
 	// of a remote run ran on the runner.
 	MacChecks []string `json:"macChecks,omitempty"`
+	// LiveSkips is true when the hook passes skips asked while the run goes
+	// on to the checks it runs remotely (it keeps a copy of the run's
+	// control file on the runner, which those checks read). Without it a
+	// remote check sees only the skip list the commit started with, so the
+	// dashboard offers a mid-run skip only for the checks in MacChecks.
+	LiveSkips bool `json:"liveSkips,omitempty"`
 	// Assumed is true when no hook recorded a location and the run is
 	// taken to have run here.
 	Assumed bool `json:"assumed,omitempty"`
@@ -74,6 +80,7 @@ type whereFile struct {
 	Label     string          `json:"label"`
 	Reason    string          `json:"reason"`
 	MacChecks json.RawMessage `json:"macChecks"`
+	LiveSkips json.RawMessage `json:"liveSkips"`
 }
 
 // WhereFile is the path of run name's where file in a repo's runs dir.
@@ -106,6 +113,7 @@ func ParseWhere(data []byte) *Where {
 		Label:     strings.TrimSpace(f.Label),
 		Reason:    f.Reason,
 		MacChecks: parseMacChecks(f.MacChecks),
+		LiveSkips: string(f.LiveSkips) == "true",
 	}
 	if w.Label == "" {
 		w.Label = capitalize(w.Location)
