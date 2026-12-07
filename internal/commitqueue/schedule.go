@@ -76,8 +76,10 @@ func ptrs(cs []capacity) []*capacity {
 
 // remoteCapacities counts each available remote's runs among held: remote
 // holds whose Target names it, or whose Worker label is its label (a run that
-// handed its slot back on its own).
-func remoteCapacities(remotes []Remote, held []Slot) []capacity {
+// handed its slot back on its own), and runs in this machine's slots whose
+// checks workerOf says run on it (a hook that picked the worker itself and
+// kept its slot, as for checks that still run here).
+func remoteCapacities(remotes []Remote, held []Slot, workerOf func(Slot) string) []capacity {
 	var out []capacity
 	for _, r := range remotes {
 		if !r.Available || r.Slots <= 0 {
@@ -87,6 +89,12 @@ func remoteCapacities(remotes []Remote, held []Slot) []capacity {
 		for _, s := range held {
 			if s.Remote() && (s.Target == r.Name || (s.Target == "" && s.Worker == r.Label)) {
 				c.used++
+				continue
+			}
+			if !s.Remote() && workerOf != nil {
+				if w := workerOf(s); w != "" && (w == r.Name || w == r.Label) {
+					c.used++
+				}
 			}
 		}
 		out = append(out, c)
@@ -127,7 +135,7 @@ func (q *Queue) currentRemotes() []Remote {
 // or as a remote hold on a worker, and reports false while t waits.
 func (q *Queue) scheduleGrant(slot *Slot, t Ticket, waiting []Ticket, held []Slot, free []int, remotes []Remote) bool {
 	local := capacity{target: TargetLocal, slots: q.slots, used: localUsed(held)}
-	assigned := assignTargets(waiting, q.targetOf, local, remoteCapacities(remotes, held))
+	assigned := assignTargets(waiting, q.targetOf, local, remoteCapacities(remotes, held, q.workerOf))
 	target, ok := assigned[t.ID]
 	if !ok {
 		return false

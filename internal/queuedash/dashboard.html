@@ -1317,10 +1317,13 @@
 
       // Where a waiting run's checks run: Auto lets the queue pick the
       // target with a free slot; a target pins the run there. Shown only
-      // with a workers file (state.targets lists its workers).
+      // with a workers file (state.targets lists its workers), and only for
+      // a run whose repository's hook takes a target (or that someone
+      // pinned already, so the pin can be cleared).
       function targetPicker(run) {
         const targets = latest?.targets ?? [];
         if (!run.repoKey || targets.length < 3) return '';
+        if (!run.scheduled && !run.target) return '';
         const current = run.target ?? '';
         const options = targets
           .map(

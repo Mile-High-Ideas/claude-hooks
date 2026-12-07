@@ -150,6 +150,7 @@ func openQueue(worktree string, slotsFlag int) (*commitqueue.Queue, queueConfig,
 		Slots:      slots,
 		StaleAfter: time.Duration(cfg.StaleMinutes) * time.Minute,
 		Remotes:    poolRemotes(dir),
+		WorkerOf:   slotWorker(dir),
 	})
 	return q, cfg, repo, err
 }
