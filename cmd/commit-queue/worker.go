@@ -24,12 +24,13 @@ const exitNotConfigured = 3
 var probeShell workerpool.Shell = workerpool.SSHShell
 
 const workerUsage = `usage:
-  commit-queue worker pick [--needs a,b] [--prefer a,b] [--when-busy local|wait] [--timeout 4s] [--json] [--file <workers.json>]
+  commit-queue worker pick [--only <worker>] [--needs a,b] [--prefer a,b] [--when-busy local|wait] [--timeout 4s] [--json] [--file <workers.json>]
   commit-queue worker list [--json] [--file <workers.json>]
   commit-queue worker lib
 
 pick prints shell assignments (WORKER_NAME is empty when the run should stay
-local) and exits 3 when there is no workers file.
+local), exits 3 when there is no workers file, and with --only exits 4
+when that worker cannot take the run.
 `
 
 // runWorker dispatches `commit-queue worker <sub>`.
@@ -58,6 +59,7 @@ type pickOptions struct {
 	timeout       time.Duration
 	asJSON        bool
 	waitBusy      bool
+	only          string
 	file          string
 }
 
@@ -69,6 +71,7 @@ func parsePick(args []string, errOut io.Writer) (pickOptions, bool) {
 	timeout := fs.Duration("timeout", 4*time.Second, "how long each worker's probe may take")
 	asJSON := fs.Bool("json", false, "print JSON instead of shell assignments")
 	whenBusy := fs.String("when-busy", "local", "every capable worker busy: local (stay here) or wait (queue on the best of them)")
+	only := fs.String("only", "", "probe and choose this worker only, busy or not (a target a person or the queue picked); exit 4 when it cannot take the run")
 	file := fs.String("file", "", "workers file (default: "+workerpool.WorkersFileEnv+", then ~/.config/claude-hooks/workers.json)")
 	if err := fs.Parse(args); err != nil {
 		return pickOptions{}, false
@@ -79,7 +82,7 @@ func parsePick(args []string, errOut io.Writer) (pickOptions, bool) {
 		say(errOut, "--when-busy must be local or wait, got %q\n", *whenBusy)
 		return pickOptions{}, false
 	}
-	return pickOptions{needs: splitList(*needs), prefer: splitList(*prefer), timeout: *timeout, asJSON: *asJSON, waitBusy: *whenBusy == "wait", file: *file}, true
+	return pickOptions{needs: splitList(*needs), prefer: splitList(*prefer), timeout: *timeout, asJSON: *asJSON, waitBusy: *whenBusy == "wait", only: *only, file: *file}, true
 }
 
 func workerPick(args []string, out, errOut io.Writer) int {
@@ -90,6 +93,9 @@ func workerPick(args []string, out, errOut io.Writer) int {
 	workers, code := loadWorkers(opts.file, errOut)
 	if code != 0 {
 		return code
+	}
+	if opts.only != "" {
+		return pickOnly(workers, opts, out, errOut)
 	}
 	statuses := workerpool.Probe(context.Background(), workers, opts.timeout, probeShell)
 	choice := workerpool.Pick(statuses, opts.needs, opts.prefer)
@@ -225,5 +231,30 @@ func handoffRun(worker string, out, errOut io.Writer) int {
 	if slot > 0 {
 		say(out, "[commit-slot] %s handed slot-%d back; its checks run on %s\n", name, slot, worker)
 	}
+	return 0
+}
+
+// exitWorkerUnavailable is what `worker pick --only` exits with when the
+// named worker is not in the file, is disabled, or does not answer.
+const exitWorkerUnavailable = 4
+
+// pickOnly chooses the worker named by --only, if it can take the run.
+func pickOnly(workers []workerpool.Worker, opts pickOptions, out, errOut io.Writer) int {
+	pool := workerpool.Pool{Workers: workers}
+	w, ok := pool.Find(opts.only)
+	if !ok {
+		say(errOut, "commit-queue: no worker %q in the workers file\n", opts.only)
+		return exitWorkerUnavailable
+	}
+	statuses := workerpool.Probe(context.Background(), []workerpool.Worker{w}, opts.timeout, probeShell)
+	choice, err := workerpool.PickOnly(statuses[0])
+	if err != nil {
+		say(errOut, "commit-queue: %v\n", err)
+		return exitWorkerUnavailable
+	}
+	if opts.asJSON {
+		return writeJSON(out, errOut, choice)
+	}
+	writeChoiceEnv(out, choice)
 	return 0
 }

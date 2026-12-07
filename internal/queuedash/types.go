@@ -7,6 +7,8 @@
 // either. Times are Unix milliseconds; nil marshals as JSON null.
 package queuedash
 
+import "github.com/milehighideas/claude-hooks/internal/workerpool"
+
 // StepResult is how a step ended, or "running".
 type StepResult string
 
@@ -142,6 +144,9 @@ type Run struct {
 	// SkipRequested lists the steps someone asked this unfinished run to
 	// skip (commit-queue skip, or the dashboard).
 	SkipRequested []string `json:"skipRequested"`
+	// Target is the target someone pinned this unfinished run to: "local"
+	// or a worker's name; empty for automatic.
+	Target string `json:"target,omitempty"`
 	// SkippedOnRequest lists the steps the run's log says were skipped
 	// because someone asked (commit-queue skip, --skip-e2e, the dashboard).
 	// Unlike SkipRequested it outlives the run, in the history.
@@ -314,6 +319,9 @@ type WaitingView struct {
 	// SkipRequested lists the steps someone asked the run to skip before
 	// it starts (the dashboard's Skip e2e, commit-queue run --skip-e2e).
 	SkipRequested []string `json:"skipRequested"`
+	// Target is the target someone pinned the waiting run to: "local" or
+	// a worker's name; empty for automatic.
+	Target string `json:"target,omitempty"`
 	// HasE2E is whether the run's pre-commit config has e2e suites.
 	HasE2E bool `json:"hasE2E,omitempty"`
 	// Where is where a requeued run's checks ran last time, if known.
@@ -358,4 +366,7 @@ type DashboardState struct {
 	Recent         []RecentView  `json:"recent"`
 	Bottlenecks    Bottlenecks   `json:"bottlenecks"`
 	History        HistoryCounts `json:"history"`
+	// Targets is where a waiting run can be sent (the workers file's
+	// workers, this machine and Auto); empty without a workers file.
+	Targets []workerpool.Target `json:"targets"`
 }

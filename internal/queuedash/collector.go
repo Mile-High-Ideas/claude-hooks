@@ -175,6 +175,7 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 	}
 	if ctl, err := c.queue.ReadControlByKey(repoKey, name); err == nil {
 		run.SkipRequested = ctl.Skip
+		run.Target = ctl.Target
 	}
 	if run.Worktree != nil {
 		run.HasE2E = HasE2E(*run.Worktree)
