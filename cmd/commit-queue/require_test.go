@@ -113,7 +113,7 @@ func TestRequireInAHookAcceptsOnlyQueuedCommits(t *testing.T) {
 
 	writeFile(t, filepath.Join(repo, "queued.txt"), "q\n")
 	git(t, repo, "add", "queued.txt")
-	if code := runCommit("queued", repo, []string{"-m", "feat: queued"}, 0); code != 0 {
+	if code := runCommit("queued", repo, []string{"-m", "feat: queued"}, 0, runOptions{}); code != 0 {
 		t.Fatalf("runCommit = %d, want the queued commit allowed", code)
 	}
 

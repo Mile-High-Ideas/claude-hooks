@@ -1,0 +1,1 @@
+feat: skip a queued commit's e2e from the commit queue dashboard or with commit-queue run --skip-e2e

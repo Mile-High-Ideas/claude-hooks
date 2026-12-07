@@ -627,7 +627,8 @@
         gap: 5px;
         align-items: center;
       }
-      button.reports {
+      button.reports,
+      button.skip-e2e {
         font: inherit;
         font-size: 12.5px;
         color: var(--accent);
@@ -638,7 +639,11 @@
         cursor: pointer;
         white-space: nowrap;
       }
-      button.reports:hover {
+      button.skip-e2e[data-undo='false'] {
+        color: var(--warn, var(--accent));
+      }
+      button.reports:hover,
+      button.skip-e2e:hover {
         border-color: var(--accent);
       }
       button.reports:focus-visible {
@@ -990,6 +995,47 @@
     <span><i class="dot" style="background:var(--idle)"></i>setup / finish</span></div></div>`;
       }
 
+      const E2E_STEP = 'End-to-end tests';
+
+      function namesE2E(steps) {
+        return (steps ?? []).some((name) => name === E2E_STEP || name.startsWith(`${E2E_STEP} `));
+      }
+
+      // Whether a skip asked now reaches step. A remote run's checks on its
+      // runner got the skip list once, when the commit started; only the
+      // checks on this Mac read later skips.
+      function skippableNow(run, step) {
+        if (run.where?.location !== 'remote') return true;
+        return (run.where.macChecks ?? []).some(
+          (check) => step === check || step.startsWith(`${check} `),
+        );
+      }
+
+      // "e2e skipped" on a run whose e2e someone asked to skip: no e2e pass
+      // is recorded for its content, so it posts no local-e2e status.
+      function e2eSkippedBadge(run) {
+        if (!namesE2E(run.skippedOnRequest) && !namesE2E(run.skipRequested)) return '';
+        return ` <span class="badge warn e2e-skipped" title="e2e skipped for this commit: no e2e pass is recorded for its content, so a later commit (the release commit or the merge to main) has to run it.">e2e skipped</span>`;
+      }
+
+      // The Skip e2e toggle: on a waiting run, skip or run e2e again; on a
+      // running run, skip it while that still reaches every e2e suite.
+      function skipE2EButton(run, waiting) {
+        if (!run.repoKey) return '';
+        const asked = namesE2E(run.skipRequested);
+        // Only a repo whose pre-commit has e2e suites has any to skip; a
+        // skip already asked can still be taken back.
+        if (!run.hasE2E && !asked) return '';
+        if (asked && !waiting) return '';
+        if (!asked && !waiting && !skippableNow(run, E2E_STEP)) return '';
+        const title = asked
+          ? 'Run this commit\'s e2e suites after all'
+          : 'Skip every e2e suite of this commit; no e2e pass is recorded for its content';
+        return `<button type="button" class="skip-e2e" data-repo-key="${esc(run.repoKey)}"
+          data-name="${esc(run.name)}" data-undo="${asked}" title="${esc(title)}"
+          aria-label="${asked ? 'Run e2e in' : 'Skip e2e in'} ${esc(run.name)}">${asked ? 'Run e2e' : 'Skip e2e'}</button>`;
+      }
+
       // A running or upcoming step's skip button, or a note once a skip of it
       // (or of a group it belongs to) has been asked.
       function skipControl(run, step) {
@@ -998,6 +1044,7 @@
         );
         if (asked) return '<span class="badge warn skip-asked">skip requested</span>';
         if (!run.repoKey) return '';
+        if (!skippableNow(run, step)) return '';
         return `<button type="button" class="skip-step" data-repo-key="${esc(run.repoKey)}"
           data-name="${esc(run.name)}" data-step="${esc(step)}"
           title="Skip ${esc(step)}: it will not start, or a running test or e2e suite is ended"
@@ -1058,9 +1105,11 @@
         · waited ${dur(run.slotWaitMs)}</span>
       ${testModeBadge(run.testMode)}
       ${failing ? '<span class="badge bad">a step failed</span>' : ''}
+      ${e2eSkippedBadge(run)}
       ${run.requeues ? `<span class="badge tag">requeued${run.requeues > 1 ? ` ×${run.requeues}` : ''}</span>` : ''}
       <span class="card-actions">
         ${reportsButton(run)}
+        ${skipE2EButton(run, false)}
         ${actionButton(run, 'requeue', 'Back in line', 'Abort this commit and put it back in line at #2; it reruns when served')}
         ${stopButton(run, 'Stop', 'Abort this commit and free its slot')}
       </span>
@@ -1342,7 +1391,7 @@
         const rows = state.waiting
           .map(
             (w, i) => `<tr class="waiter" draggable="true" data-id="${esc(w.id)}">
-    <td class="num"><span class="grip" aria-hidden="true">⋮⋮</span>${w.position}</td><td>${esc(w.name)}${whereBadge(w.where)}</td>
+    <td class="num"><span class="grip" aria-hidden="true">⋮⋮</span>${w.position}</td><td>${esc(w.name)}${whereBadge(w.where)}${e2eSkippedBadge(w)}</td>
     <td class="hide-sm">${esc(w.repo)}</td>
     <td class="mono hide-sm">${esc(w.branch ?? '')}</td>
     <td class="hide-sm">${esc(w.subject ?? '')}</td>
@@ -1352,6 +1401,7 @@
         aria-label="Move ${esc(w.name)} up" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button type="button" class="nudge" data-id="${esc(w.id)}" data-step="1"
         aria-label="Move ${esc(w.name)} down" ${i === last ? 'disabled' : ''}>↓</button>
+      ${skipE2EButton(w, true)}
       ${stopButton(w, 'Cancel', 'Take this run out of the line')}
     </td></tr>`,
           )
@@ -1431,7 +1481,7 @@
           ${r.sha ? `<span class="mono muted"> ${esc(r.sha)}</span>` : ''}${reportChips(r)}${timeline(r, null)}</td></tr>`
               : '';
             return `<tr>
-      <td><button type="button" class="toggle" data-id="${esc(r.id)}" aria-expanded="${open}" aria-controls="${detailId}">${esc(r.name)}</button>${whereBadge(r.where)}</td>
+      <td><button type="button" class="toggle" data-id="${esc(r.id)}" aria-expanded="${open}" aria-controls="${detailId}">${esc(r.name)}</button>${whereBadge(r.where)}${e2eSkippedBadge(r)}</td>
       <td class="hide-sm">${esc(r.repo)}</td><td class="mono hide-sm">${esc(r.branch ?? '')}</td>
       <td>${exitBadge(r.exitCode)}</td><td class="num">${clock(r.finishedAt)}</td>
       <td class="num">${dur(r.runMs)}</td><td class="hide-sm">${esc(r.testMode ?? '')}</td>
@@ -1580,6 +1630,24 @@
         });
       });
 
+      document.addEventListener('click', (event) => {
+        const button = event.target.closest('button.skip-e2e');
+        if (!button || button.disabled) return;
+        button.disabled = true;
+        const { repoKey, name } = button.dataset;
+        const undo = button.dataset.undo === 'true';
+        const body = { repoKey, name, step: E2E_STEP, ...(undo ? { undo: true } : {}) };
+        postAction('/api/runs/skip', body, `Could not ${undo ? 'run' : 'skip'} e2e`).then(() => {
+          if (stopError || !latest) return;
+          for (const run of [...latest.running, ...latest.waiting]) {
+            if (run.repoKey !== repoKey || run.name !== name) continue;
+            const others = (run.skipRequested ?? []).filter((step) => step !== E2E_STEP);
+            run.skipRequested = undo ? others : [...others, E2E_STEP];
+          }
+          rerender();
+        });
+      });
+
       $('running').addEventListener('click', (event) => {
         const button = event.target.closest('button.requeue');
         if (!button || button.disabled) return;
@@ -1696,7 +1764,7 @@
       // check, and the artifacts a failed e2e suite left (screenshots).
       const TEXT_TAIL_BYTES = 1 << 20;
       const listings = new Map();
-      const viewer = { id: null, name: '', path: null, listing: null, seq: 0 };
+      const viewer = { id: null, name: '', path: null, listing: null, seq: 0, timer: null };
 
       function reportsButton(run) {
         if (!run.reportDir) return '';
@@ -1837,25 +1905,59 @@
         await refreshReports();
       }
 
-      async function refreshReports() {
+      function isRunning(id) {
+        return Boolean(latest?.running.some((r) => r.id === id));
+      }
+
+      // While the viewed run is still going its reports are still being
+      // written (a remote run's copied back from its runner), so the viewer
+      // reloads the listing every few seconds until the run ends.
+      function scheduleReportsRefresh() {
+        clearTimeout(viewer.timer);
+        viewer.timer = null;
+        if (!viewer.id || !$('reports').open || !isRunning(viewer.id)) return;
+        viewer.timer = setTimeout(() => refreshReports({ auto: true }), LISTING_REFRESH_MS);
+      }
+
+      // What the viewer says when a run's report folder is not there. A
+      // running run has not written its reports yet, or its runner has not
+      // sent them; only a finished run's folder is really gone.
+      function missingReportsMessage(run) {
+        if (!run || !isRunning(run.id))
+          return "This run's report folder no longer exists: its worktree was removed or its reports cleaned.";
+        if (run.where?.location === 'remote' && run.where.label)
+          return `Reports are still on their way from ${run.where.label}; this refreshes on its own.`;
+        return 'This run has not written its reports yet; this refreshes on its own.';
+      }
+
+      // An automatic refresh leaves the open file alone and only updates the
+      // file list, so a report being read does not reload or jump.
+      async function refreshReports({ auto = false } = {}) {
         const id = viewer.id;
         try {
           const listing = await loadListing(id);
           if (viewer.id !== id) return;
           viewer.listing = listing;
         } catch (error) {
-          $('rv-nav').innerHTML = `<div class="empty error">${esc(error.message)}</div>`;
+          if (viewer.id !== id) return;
+          if (!auto) $('rv-nav').innerHTML = `<div class="empty error">${esc(error.message)}</div>`;
+          scheduleReportsRefresh();
           return;
         }
+        scheduleReportsRefresh();
         const listing = viewer.listing;
         $('rv-dir').textContent = listing.dir ?? '';
         if (!listing.exists) {
           $('rv-nav').innerHTML = '';
-          $('rv-content').innerHTML =
-            '<div class="empty">This run\'s report folder no longer exists: its worktree was removed or its reports cleaned.</div>';
+          $('rv-view-head').innerHTML = '';
+          $('rv-content').innerHTML = `<div class="empty">${esc(missingReportsMessage(shownRun(id)))}</div>`;
           return;
         }
         const files = allFiles(listing);
+        if (auto && files.some((f) => f.path === viewer.path)) {
+          renderNav();
+          return;
+        }
         if (!files.some((f) => f.path === viewer.path)) {
           // A step's button names its folder: open that check's findings,
           // or its full report.
@@ -1954,6 +2056,7 @@
 
       $('rv-refresh').addEventListener('click', () => viewer.id && refreshReports());
       $('rv-close').addEventListener('click', () => $('reports').close());
+      $('reports').addEventListener('close', () => scheduleReportsRefresh());
 
       // Start from the server's --window, adding it to the list when it is
       // not one of the presets; a choice saved in this browser still wins.

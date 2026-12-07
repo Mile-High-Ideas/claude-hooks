@@ -322,3 +322,32 @@ func TestParseLogStartsOverAfterARequeue(t *testing.T) {
 		t.Errorf("the new attempt: slot %v, steps %v", log.Slot, log.Steps)
 	}
 }
+
+func TestParseLogRecordsStepsSkippedOnRequest(t *testing.T) {
+	log := ParseLog(strings.Join([]string{
+		"[run-commit] queued at 1796000000 pid 42 on main in /code/app",
+		"[commit-slot] x holds slot-1 from 10:00:00",
+		"[run-commit] skipping on request: End-to-end tests, Tests mobile",
+		"[run-commit] e2e skipped: no e2e pass is recorded for this commit's content",
+		"  ▶ 10:00:01 End-to-end tests portal",
+		"  ✅ End-to-end tests portal (10:00:01, 0ms, skipped)",
+		"   ⏩ End-to-end tests portal skipped on request (commit-queue skip)",
+		"   ⏩ Lint portal skipped on request (commit-queue skip)",
+		"   web passed before on the same content; skipped",
+		"",
+	}, "\n"))
+	if got := strings.Join(log.SkippedOnRequest, "|"); got != "End-to-end tests|Tests mobile|Lint portal" {
+		t.Errorf("SkippedOnRequest = %q", got)
+	}
+
+	log = ParseLog(strings.Join([]string{
+		"[commit-slot] x holds slot-1 from 10:00:00",
+		"[run-commit] skipping on request: End-to-end tests",
+		"[run-commit] requeued: back in line at #2",
+		"[commit-slot] x holds slot-2 from 10:05:00",
+		"",
+	}, "\n"))
+	if len(log.SkippedOnRequest) != 0 {
+		t.Errorf("a requeue should forget the cut-short attempt's skips: %v", log.SkippedOnRequest)
+	}
+}

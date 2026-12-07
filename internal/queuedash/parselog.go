@@ -53,6 +53,8 @@ var (
 	slotReleasedLine  = jsPattern(`^\[commit-slot\] (\S+) released slot-(\d+)$`)
 	slotHandedLine    = jsPattern(`^\[commit-slot\] (\S+) handed slot-(\d+) back; its checks run on (.+)$`)
 	requeuedLine      = jsPattern(`^\[run-commit\] requeued: back in line at #\d+$`)
+	skippingLine      = jsPattern(`^\[run-commit\] skipping on request: (.+)$`)
+	skippedStepLine   = jsPattern(`^\s*⏩ (.+?) skipped on request`)
 	stepStartLine     = jsPattern(`^\s*▶ (\d{2}:\d{2}:\d{2}) (.+?)\s*$`)
 	// The warning icon may or may not carry its emoji variation selector.
 	stepEndLine    = jsPattern(`^\s*(✅|❌|⚠\x{fe0f}?)\s+(.+?) \((\d{2}:\d{2}:\d{2}), ([^,)]+)(?:, ([^)]*))?\)(?:\s*\((\w+)\))?\s*$`)
@@ -127,6 +129,16 @@ func applyLine(log *ParsedLog, line string) {
 		startNewAttempt(log)
 		return
 	}
+	if m := skippingLine.FindStringSubmatch(line); m != nil {
+		for _, step := range strings.Split(m[1], ", ") {
+			addSkippedOnRequest(log, step)
+		}
+		return
+	}
+	if m := skippedStepLine.FindStringSubmatch(line); m != nil {
+		addSkippedOnRequest(log, m[1])
+		return
+	}
 	if m := slotHeldLine.FindStringSubmatch(line); m != nil {
 		applySlotHeld(log, m)
 		return
@@ -181,6 +193,7 @@ func applyQueued(log *ParsedLog, m []string) {
 func startNewAttempt(log *ParsedLog) {
 	log.Requeues++
 	log.Slot = nil
+	log.SkippedOnRequest = nil
 	log.Released = false
 	log.Steps = nil
 	log.ReportSlug = nil
@@ -263,4 +276,20 @@ func joinNotes(notes ...string) *string {
 // stringPtr returns a pointer to a copy of s.
 func stringPtr(s string) *string {
 	return &s
+}
+
+// addSkippedOnRequest records step once. A step inside a group already
+// recorded ("End-to-end tests portal" under "End-to-end tests") adds
+// nothing new.
+func addSkippedOnRequest(log *ParsedLog, step string) {
+	step = strings.TrimSpace(step)
+	if step == "" {
+		return
+	}
+	for _, have := range log.SkippedOnRequest {
+		if step == have || strings.HasPrefix(step, have+" ") {
+			return
+		}
+	}
+	log.SkippedOnRequest = append(log.SkippedOnRequest, step)
 }

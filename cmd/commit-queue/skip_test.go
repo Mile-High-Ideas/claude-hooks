@@ -78,7 +78,7 @@ func TestRunHandsItsHooksTheControlFile(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "a.txt"), "a\n")
 	git(t, repo, "add", "a.txt")
 
-	if code := runCommit("handoff", repo, []string{"-m", "feat: a"}, 0); code != 0 {
+	if code := runCommit("handoff", repo, []string{"-m", "feat: a"}, 0, runOptions{}); code != 0 {
 		t.Fatalf("runCommit = %d", code)
 	}
 	if _, exit := runResult(t, state, repo, "handoff"); exit != "0" {

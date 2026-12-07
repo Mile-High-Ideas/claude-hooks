@@ -34,7 +34,7 @@ func useSteps(t *testing.T, skip ...string) (*stepControl, func(...string)) {
 		}
 	}
 	write(skip...)
-	control := newStepControl(path)
+	control := newStepControl(path, nil)
 	control.refresh = 0
 	control.grace = 200 * time.Millisecond
 	previous := steps
@@ -63,7 +63,7 @@ func TestSkipRequested(t *testing.T) {
 			t.Errorf("skipRequested(%q) = %v, want %v", tt.step, got, tt.want)
 		}
 	}
-	if newStepControl("").skipRequested("Tests mobile") {
+	if newStepControl("", nil).skipRequested("Tests mobile") {
 		t.Error("without a control file nothing is skipped")
 	}
 }
@@ -188,4 +188,39 @@ func readPID(t *testing.T, path string) int {
 		t.Fatal(err)
 	}
 	return pid
+}
+
+// A run on another machine (a remote runner) has no control file, only the
+// skip list its commit started with (commitqueue.SkipEnv).
+func TestSkipRequestedFromTheStartingSkipList(t *testing.T) {
+	remote := newStepControl("", commitqueue.SplitSkip("End-to-end tests"))
+	if !remote.skipRequested("End-to-end tests portal") {
+		t.Error("an e2e suite should be skipped from the starting list alone")
+	}
+	if remote.skipRequested("Tests portal") {
+		t.Error("an unlisted step should run")
+	}
+
+	// On this machine both lists count.
+	control, write := useSteps(t, "Lint")
+	control.fixed = []string{"End-to-end tests"}
+	write("Lint")
+	for _, step := range []string{"Lint portal", "End-to-end tests mobile"} {
+		if !control.skipRequested(step) {
+			t.Errorf("%s should be skipped", step)
+		}
+	}
+}
+
+func TestBeginStepSaysASkipWasAskedForInCompactMode(t *testing.T) {
+	useSteps(t, "End-to-end tests")
+	reportDir = t.TempDir()
+	t.Cleanup(func() { reportDir = "" })
+	var out bytes.Buffer
+	if beginStep(&out, "End-to-end tests portal") {
+		t.Error("a skipped suite should not run")
+	}
+	if !strings.Contains(out.String(), "⏩ End-to-end tests portal skipped on request (commit-queue skip)") {
+		t.Errorf("want the skipped-on-request line even in compact mode:\n%s", out.String())
+	}
 }

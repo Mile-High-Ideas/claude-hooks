@@ -163,6 +163,7 @@ func runAppTestsCompact(ctx TestRunContext, pm, appName string, appConfig AppCon
 	output, err := runCapturedTestCommand(appCheck, ctx.Env, pm, args...)
 	if errors.Is(err, errStepSkipped) {
 		printStatus(appCheck, true, "skipped")
+		printSkippedOnRequest(os.Stdout, appCheck)
 		return appTestResult{app: appName, output: output}
 	}
 

@@ -28,7 +28,7 @@ func TestRunCommitsAndRecordsTheRun(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "a.txt"), "a\n")
 	git(t, repo, "add", "a.txt")
 
-	if code := runCommit("issue-1", repo, []string{"-m", "feat: add a"}, 0); code != 0 {
+	if code := runCommit("issue-1", repo, []string{"-m", "feat: add a"}, 0, runOptions{}); code != 0 {
 		t.Fatalf("runCommit = %d, want 0", code)
 	}
 	if got := git(t, repo, "log", "-1", "--format=%s"); got != "feat: add a" {
@@ -62,7 +62,7 @@ func TestRunReportsAFailingHookAndFreesTheSlot(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "b.txt"), "b\n")
 	git(t, repo, "add", "b.txt")
 
-	if code := runCommit("issue-2", repo, []string{"-m", "feat: add b"}, 0); code == 0 {
+	if code := runCommit("issue-2", repo, []string{"-m", "feat: add b"}, 0, runOptions{}); code == 0 {
 		t.Fatal("runCommit = 0, want the hook's failure")
 	}
 	log, exit := runResult(t, state, repo, "issue-2")
@@ -74,7 +74,7 @@ func TestRunReportsAFailingHookAndFreesTheSlot(t *testing.T) {
 	}
 	// The slot is free for the next run.
 	writeFile(t, filepath.Join(repo, ".git", "hooks", "pre-commit"), "#!/bin/sh\nexit 0\n")
-	if code := runCommit("issue-3", repo, []string{"-m", "feat: add b"}, 0); code != 0 {
+	if code := runCommit("issue-3", repo, []string{"-m", "feat: add b"}, 0, runOptions{}); code != 0 {
 		t.Errorf("next runCommit = %d, want 0", code)
 	}
 }
@@ -88,7 +88,7 @@ func TestRunRejectsALongHeaderBeforeQueueing(t *testing.T) {
 }`)
 	head := git(t, repo, "rev-parse", "HEAD")
 
-	if code := runCommit("long", repo, []string{"-m", "feat: a header well over twenty characters"}, 0); code != 1 {
+	if code := runCommit("long", repo, []string{"-m", "feat: a header well over twenty characters"}, 0, runOptions{}); code != 1 {
 		t.Fatalf("runCommit = %d, want 1", code)
 	}
 	if got := git(t, repo, "rev-parse", "HEAD"); got != head {
@@ -114,7 +114,7 @@ func TestRunPassesTheSetupScriptEnvironmentToHooks(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "c.txt"), "c\n")
 	git(t, repo, "add", "c.txt")
 
-	if code := runCommit("env", repo, []string{"-m", "feat: add c"}, 0); code != 0 {
+	if code := runCommit("env", repo, []string{"-m", "feat: add c"}, 0, runOptions{}); code != 0 {
 		t.Fatalf("runCommit = %d, want 0", code)
 	}
 	if got := readFile(t, seen); got != "from-setup" {
@@ -124,7 +124,7 @@ func TestRunPassesTheSetupScriptEnvironmentToHooks(t *testing.T) {
 
 func TestRunRejectsAnUnsafeName(t *testing.T) {
 	isolate(t)
-	if code := runCommit("../escape", t.TempDir(), nil, 0); code != 2 {
+	if code := runCommit("../escape", t.TempDir(), nil, 0, runOptions{}); code != 2 {
 		t.Errorf("runCommit(../escape) = %d, want 2", code)
 	}
 }
@@ -223,7 +223,7 @@ func TestRunHandsItsHooksTheWhereFile(t *testing.T) {
 			writeFile(t, filepath.Join(repo, file), "x\n")
 			git(t, repo, "add", file)
 
-			if code := runCommit("where", repo, []string{"-m", "feat: " + file}, 0); code != 0 {
+			if code := runCommit("where", repo, []string{"-m", "feat: " + file}, 0, runOptions{}); code != 0 {
 				t.Fatalf("runCommit = %d", code)
 			}
 			if got := readFile(t, seen); got != wherePath {
