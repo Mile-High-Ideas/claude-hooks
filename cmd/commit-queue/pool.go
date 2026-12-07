@@ -54,6 +54,30 @@ func slotWorker(stateDir string) func(commitqueue.Slot) string {
 	}
 }
 
+// poolDevices tells the dashboard this machine's label and the enabled
+// workers, with what the dashboard's last probe found on each.
+func poolDevices(stateDir string) func() (string, []queuedash.WorkerDevice) {
+	return func() (string, []queuedash.WorkerDevice) {
+		pool, err := workerpool.LoadPool(workerpool.DefaultPath())
+		if err != nil {
+			return workerpool.DefaultLocalLabel, nil
+		}
+		recorded := workerpool.RecordedStatuses(filepath.Join(stateDir, workerpool.ReachabilityFile), time.Now())
+		var out []queuedash.WorkerDevice
+		for _, w := range pool.Workers {
+			if !w.IsEnabled() {
+				continue
+			}
+			device := queuedash.WorkerDevice{Name: w.Name, Label: w.Label, Slots: w.Slots}
+			if r, ok := recorded[w.Name]; ok {
+				device.Probed, device.Down, device.Held = true, !r.Reachable, r.Held
+			}
+			out = append(out, device)
+		}
+		return pool.LocalLabel, out
+	}
+}
+
 // reachabilityEvery is how often the dashboard probes the workers for the
 // queue's scheduling.
 const reachabilityEvery = 20 * time.Second

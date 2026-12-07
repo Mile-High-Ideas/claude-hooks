@@ -30,3 +30,25 @@ func TestUnreachableWithoutAFile(t *testing.T) {
 		t.Errorf("Unreachable(missing) = %v, want none", got)
 	}
 }
+
+func TestRecordedStatusesKeepHeldSlots(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ReachabilityFile)
+	now := time.Unix(1_800_000_000, 0)
+	statuses := []Status{
+		up(worker("tower-ci", "linux", 2), 2, 14, 1),
+		down(worker("m1-ci", "macos", 1)),
+	}
+	if err := WriteReachability(path, statuses, now); err != nil {
+		t.Fatalf("WriteReachability() = %v", err)
+	}
+	want := map[string]Recorded{"tower-ci": {Reachable: true, Held: 2}, "m1-ci": {}}
+	if got := RecordedStatuses(path, now.Add(time.Minute)); !reflect.DeepEqual(got, want) {
+		t.Errorf("RecordedStatuses() = %+v, want %+v", got, want)
+	}
+	if got := RecordedStatuses(path, now.Add(ReachabilityTTL+time.Second)); len(got) != 0 {
+		t.Errorf("RecordedStatuses() after the TTL = %+v, want none", got)
+	}
+	if got := RecordedStatuses(filepath.Join(t.TempDir(), "missing.json"), now); len(got) != 0 {
+		t.Errorf("RecordedStatuses(missing) = %+v, want none", got)
+	}
+}

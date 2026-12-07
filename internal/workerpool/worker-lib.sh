@@ -38,49 +38,60 @@ worker_log() {
   echo "[worker] $*"
 }
 
-# A slot is a directory lock holding its owner's pid. mkdir is atomic, so of
-# several runs only one creates it. A lock whose owner is gone (a dropped ssh
-# session) is taken over, see worker_take_over_stale_lock.
+# A slot is held by the pid file in its lock directory, <lock>/pid. The file
+# is claimed with bash's noclobber, which opens it O_EXCL: of several runs
+# only one creates it, whatever the platform's mkdir does. (An exclusive
+# mkdir was the claim before, and both runs of a race "won" it on GitHub's
+# ubuntu runners, whose mkdir reported success for a directory another run
+# had just made.) A lock whose owner is gone (a dropped ssh session) is
+# taken over, see worker_take_over_stale_lock.
+worker_claim() {
+  (set -o noclobber; echo $$ >"$1") 2>/dev/null
+}
+
 worker_try_lock() {
   local dir="$1"
-  if mkdir "$dir" 2>/dev/null; then
-    echo $$ >"$dir/pid"
-    return 0
-  fi
+  mkdir -p "$dir" 2>/dev/null
+  worker_claim "$dir/pid" && return 0
   worker_take_over_stale_lock "$dir"
 }
 
-worker_owner_is_dead() {
+# True when pid file $1 names a process that is gone.
+worker_pid_file_is_dead() {
   local owner
-  owner="$(cat "$1/pid" 2>/dev/null)"
+  owner="$(cat "$1" 2>/dev/null)"
   [ -n "$owner" ] && ! kill -0 "$owner" 2>/dev/null
 }
 
-# Removing a dead owner's lock and creating ours are two steps, so two runs
-# that both saw the dead pid could each remove a lock and both "win". The
-# removal is serialised by a second mkdir lock (<lock>.takeover), held only
-# for these few lines: under it the owner is checked again, and only one run
-# removes the stale lock. The slot itself still goes to whoever's mkdir of it
-# succeeds next, which is atomic. A takeover lock left by a run killed inside
-# this function is cleared the same way, by checking its pid.
+worker_owner_is_dead() {
+  worker_pid_file_is_dead "$1/pid"
+}
+
+# Removing a dead owner's pid file and claiming ours are two steps, so two
+# runs that both saw the dead pid could each remove a claim and both "win".
+# The removal is serialised by a second claim (<lock>.takeover, a pid file
+# made the same way), held only for these few lines: under it the owner is
+# checked again, and only one run removes the stale pid. The slot itself
+# still goes to whoever's claim of it succeeds next, which is atomic. A
+# takeover claim left by a run killed inside this function is cleared the
+# same way, by checking its pid.
 worker_take_over_stale_lock() {
   local dir="$1" takeover="$1.takeover" won=1
   worker_owner_is_dead "$dir" || return 1
   # Tests widen the race window here so two runs both see the dead owner.
   [ -n "${WORKER_TEST_TAKEOVER_DELAY:-}" ] && sleep "$WORKER_TEST_TAKEOVER_DELAY"
-  if ! mkdir "$takeover" 2>/dev/null; then
-    worker_owner_is_dead "$takeover" && rm -rf "$takeover"
+  # A takeover lock from before pid files (a directory) is cleared like a
+  # stale one.
+  [ -d "$takeover" ] && worker_owner_is_dead "$takeover" && rm -rf "$takeover"
+  if ! worker_claim "$takeover"; then
+    worker_pid_file_is_dead "$takeover" && rm -f "$takeover"
     return 1
   fi
-  echo $$ >"$takeover/pid"
   if worker_owner_is_dead "$dir"; then
-    rm -rf "$dir"
-    if mkdir "$dir" 2>/dev/null; then
-      echo $$ >"$dir/pid"
-      won=0
-    fi
+    rm -f "$dir/pid"
+    worker_claim "$dir/pid" && won=0
   fi
-  rm -rf "$takeover"
+  rm -f "$takeover"
   return "$won"
 }
 
@@ -106,7 +117,12 @@ worker_acquire_slot() {
 worker_release_slot() {
   [ -n "$WORKER_CONTROL" ] && rm -f "$WORKER_CONTROL" "$WORKER_CONTROL.tmp"
   WORKER_CONTROL=""
-  [ -n "$WORKER_LOCK" ] && rm -rf "$WORKER_LOCK"
+  # The pid file, then the directory only if nothing else is in it: a run
+  # that claims the slot the moment the pid file goes keeps its claim.
+  if [ -n "$WORKER_LOCK" ]; then
+    rm -f "$WORKER_LOCK/pid"
+    rmdir "$WORKER_LOCK" 2>/dev/null
+  fi
   WORKER_LOCK=""
 }
 

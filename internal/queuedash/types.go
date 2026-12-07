@@ -375,4 +375,7 @@ type DashboardState struct {
 	// Targets is where a waiting run can be sent (the workers file's
 	// workers, this machine and Auto); empty without a workers file.
 	Targets []workerpool.Target `json:"targets"`
+	// Devices is each machine's slots in use, this machine first; empty
+	// without a workers file, when the page counts this machine's slots.
+	Devices []DeviceView `json:"devices"`
 }

@@ -1,0 +1,1 @@
+test(workerpool): print each run's shell trace when the slot takeover race test fails

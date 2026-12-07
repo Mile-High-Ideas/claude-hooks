@@ -1,0 +1,1 @@
+feat(dashboard): the Running header counts each machine's slots (M4 2/2 · Tower 2/2 · M1 1/1) instead of "3 of 2 slots"
