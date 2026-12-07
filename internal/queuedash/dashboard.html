@@ -1065,11 +1065,26 @@
 
       // A running or upcoming step's skip button, or a note once a skip of it
       // (or of a group it belongs to) has been asked.
-      function skipControl(run, step) {
+      // What a step the run was asked to skip says. A check this machine runs
+      // reads the skip list as it changes, so "skip requested" is the truth.
+      // A check a remote worker runs that cannot take a skip mid-run
+      // (skippableNow) saw only the list its commit started with, and only if
+      // the repository's hook forwards it: once such a step is running, the
+      // skip did not reach it, and the badge says so instead of promising one.
+      function skipAskedBadge(run, step, running) {
+        if (skippableNow(run, step)) return '<span class="badge warn skip-asked">skip requested</span>';
+        const worker = run.where?.label || 'the worker';
+        if (running) {
+          return `<span class="badge bad skip-missed" title="${esc(`Skip asked, but ${step} is running on ${worker}: its checks never got the skip (the commit's hook does not forward COMMIT_QUEUE_SKIP, or the skip came after the commit started), and a running check there cannot be stopped from here`)}">not skipped on ${esc(worker)}</span>`;
+        }
+        return `<span class="badge warn skip-asked" title="${esc(`Reaches ${step} on ${worker} only if the commit started with the skip and its hook forwards COMMIT_QUEUE_SKIP; it cannot be stopped there once running`)}">skip requested (if ${esc(worker)} got it)</span>`;
+      }
+
+      function skipControl(run, step, running = false) {
         const asked = (run.skipRequested ?? []).some(
           (name) => step === name || step.startsWith(`${name} `),
         );
-        if (asked) return '<span class="badge warn skip-asked">skip requested</span>';
+        if (asked) return skipAskedBadge(run, step, running);
         if (!run.repoKey) return '';
         if (!skippableNow(run, step)) return '';
         return `<button type="button" class="skip-step" data-repo-key="${esc(run.repoKey)}"
@@ -1090,7 +1105,7 @@
           ) => `<div class="step ${esc(s.result)}" title="${esc(s.note ?? '')}">
       <i class="dot ${esc(s.result)}"></i><span class="label">${esc(s.name)}</span>
       ${stepWhereMark(run, s.where)}
-      ${s.result === 'running' ? skipControl(run, s.name) : ''}
+      ${s.result === 'running' ? skipControl(run, s.name, true) : ''}
       <span class="time">${esc(stepTime(s))}</span>${stepReportButton(run, s.name)}</div>`,
         );
         const pending = run.pending.map(
