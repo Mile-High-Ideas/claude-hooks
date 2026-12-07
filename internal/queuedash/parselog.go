@@ -51,6 +51,7 @@ var (
 	headerTooLongLine = jsPattern(`^\[run-commit\] commit header is \d+ characters`)
 	slotHeldLine      = jsPattern(`^\[commit-slot\] (\S+) holds slot-(\d+) from (\d{2}:\d{2}:\d{2})$`)
 	slotReleasedLine  = jsPattern(`^\[commit-slot\] (\S+) released slot-(\d+)$`)
+	slotHandedLine    = jsPattern(`^\[commit-slot\] (\S+) handed slot-(\d+) back; its checks run on (.+)$`)
 	requeuedLine      = jsPattern(`^\[run-commit\] requeued: back in line at #\d+$`)
 	stepStartLine     = jsPattern(`^\s*▶ (\d{2}:\d{2}:\d{2}) (.+?)\s*$`)
 	// The warning icon may or may not carry its emoji variation selector.
@@ -128,6 +129,12 @@ func applyLine(log *ParsedLog, line string) {
 	}
 	if m := slotHeldLine.FindStringSubmatch(line); m != nil {
 		applySlotHeld(log, m)
+		return
+	}
+	if m := slotHandedLine.FindStringSubmatch(line); m != nil {
+		if log.Slot != nil {
+			log.Slot.HandedTo = m[3]
+		}
 		return
 	}
 	if slotReleasedLine.MatchString(line) {

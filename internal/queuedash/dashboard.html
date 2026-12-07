@@ -1054,7 +1054,7 @@
       ${repoTag(run.repo)}
       ${label}
       <span class="mono muted">${esc(run.branch ?? '')}</span>
-      <span class="meta">slot-${esc(run.slot)} · in slot <strong>${dur(run.elapsedMs)}</strong>
+      <span class="meta">${run.handedTo ? `on ${esc(run.handedTo)}, slot-${esc(run.slot)} handed back` : `slot-${esc(run.slot)}`} · in slot <strong>${dur(run.elapsedMs)}</strong>
         · waited ${dur(run.slotWaitMs)}</span>
       ${testModeBadge(run.testMode)}
       ${failing ? '<span class="badge bad">a step failed</span>' : ''}
@@ -1534,7 +1534,7 @@
           state.slots
             .map(
               (s) =>
-                `slot-${s.slot}: ${s.owner ?? '?'}${s.repo ? ` (${s.repo})` : ''}`,
+                `${s.worker ? s.worker : `slot-${s.slot}`}: ${s.owner ?? '?'}${s.repo ? ` (${s.repo})` : ''}`,
             )
             .join(', ') || 'no slots held';
         $('summary').innerHTML =

@@ -147,10 +147,12 @@ func (q *Queue) Release(name, repo string) ([]int, error) {
 		}
 		for _, s := range held {
 			if s.Name == name && s.Repo == repo {
-				if err := removeIfExists(q.slotPath(s.Number)); err != nil {
+				if err := removeIfExists(q.pathOf(s)); err != nil {
 					return err
 				}
-				freed = append(freed, s.Number)
+				if !s.Remote() {
+					freed = append(freed, s.Number)
+				}
 			}
 		}
 		waiting, err := q.tickets()
@@ -205,7 +207,7 @@ func (q *Queue) reap() ([]Reclaimed, error) {
 		default:
 			continue
 		}
-		if err := removeIfExists(q.slotPath(s.Number)); err != nil {
+		if err := removeIfExists(q.pathOf(s)); err != nil {
 			return nil, err
 		}
 		out = append(out, Reclaimed{Kind: "slot", Name: s.Name, Repo: s.Repo, Slot: s.Number, Reason: reason})
@@ -239,7 +241,9 @@ func (q *Queue) nameTaken(name, repo string) (bool, error) {
 func freeSlotNumbers(held []Slot, total int) []int {
 	taken := make(map[int]bool, len(held))
 	for _, s := range held {
-		taken[s.Number] = true
+		if !s.Remote() {
+			taken[s.Number] = true
+		}
 	}
 	var free []int
 	for n := 1; n <= total; n++ {

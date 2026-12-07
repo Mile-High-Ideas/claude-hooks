@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strconv"
 	"time"
 
 	"github.com/milehighideas/claude-hooks/internal/commitqueue"
@@ -75,13 +76,34 @@ func writeStatusJSON(out io.Writer, report statusReport) error {
 // writeStatusText prints holders, then waiters in serving order, each line
 // ending with where its checks run.
 func writeStatusText(out io.Writer, report statusReport, now time.Time) {
-	say(out, "%d of %d slots held · %d waiting · %s\n", len(report.Held), report.Slots, len(report.Waiting), report.Dir)
+	local, remote := 0, 0
 	for _, s := range report.Held {
-		say(out, "  slot-%d  %-28s %-24s %s%s\n", s.Number, s.Name, commitqueue.RepoLabel(s.Repo), roundDur(now.Sub(time.Unix(0, s.StartedAt))), whereTag(s.Where))
+		if s.Remote() {
+			remote++
+		} else {
+			local++
+		}
+	}
+	onWorkers := ""
+	if remote > 0 {
+		onWorkers = " · " + strconv.Itoa(remote) + " on workers"
+	}
+	say(out, "%d of %d slots held%s · %d waiting · %s\n", local, report.Slots, onWorkers, len(report.Waiting), report.Dir)
+	for _, s := range report.Held {
+		say(out, "  %-6s  %-28s %-24s %s%s\n", slotTag(s.Slot), s.Name, commitqueue.RepoLabel(s.Repo), roundDur(now.Sub(time.Unix(0, s.StartedAt))), whereTag(s.Where))
 	}
 	for i, t := range report.Waiting {
 		say(out, "  #%-5d %-28s %-24s waiting %s%s\n", i+1, t.Name, commitqueue.RepoLabel(t.Repo), roundDur(now.Sub(time.Unix(0, t.Arrived()))), whereTag(t.Where))
 	}
+}
+
+// slotTag is "slot-1" for a numbered slot and "remote" for a run handed
+// off to a worker.
+func slotTag(s commitqueue.Slot) string {
+	if s.Remote() {
+		return "remote"
+	}
+	return "slot-" + strconv.Itoa(s.Number)
 }
 
 // whereTag is " [Tower]" for a run whose checks ran on Tower, and empty
