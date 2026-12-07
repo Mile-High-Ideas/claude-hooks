@@ -97,13 +97,37 @@ func TestAcquireWaitsWhileEverySlotIsHeld(t *testing.T) {
 
 // Two runs that both see the same dead owner must not both take the slot.
 func TestTakeoverRaceHasOneWinner(t *testing.T) {
+	assertOneWinner(t)
+}
+
+// GitHub's ubuntu runners have a mkdir that reported success to both runs
+// of this race for the same new directory, and both took the slot. The
+// claim must not depend on mkdir: here mkdir never fails on an existing
+// directory, and there is still one winner.
+func TestTakeoverRaceHasOneWinnerWhenMkdirIsNotExclusive(t *testing.T) {
+	bin := t.TempDir()
+	real, err := exec.LookPath("mkdir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/bash\nargs=()\nfor a in \"$@\"; do [ \"$a\" = -p ] || args+=(\"$a\"); done\nexec " + real + " -p \"${args[@]}\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "mkdir"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	assertOneWinner(t, "PATH="+bin+":"+os.Getenv("PATH"))
+}
+
+// assertOneWinner starts two runs at a slot whose owner is dead, with the
+// takeover window widened, and fails unless one held it after the other.
+func assertOneWinner(t *testing.T, extraEnv ...string) {
+	t.Helper()
 	root := t.TempDir()
 	writePID(t, filepath.Join(root, "slot-1.lock"), deadPID(t))
 	journal := filepath.Join(t.TempDir(), "journal")
 	traces := t.TempDir()
 	body := `exec 9>"$TRACES/$$"; BASH_XTRACEFD=9; PS4='+ $EPOCHREALTIME '; set -x
 trap worker_release_slot EXIT; worker_acquire_slot "$ROOT" 1; echo "start $$" >>"$JOURNAL"; sleep 0.3; echo "end $$" >>"$JOURNAL"`
-	env := []string{"ROOT=" + root, "JOURNAL=" + journal, "TRACES=" + traces, "WORKER_TEST_TAKEOVER_DELAY=0.2"}
+	env := append([]string{"ROOT=" + root, "JOURNAL=" + journal, "TRACES=" + traces, "WORKER_TEST_TAKEOVER_DELAY=0.2"}, extraEnv...)
 	a, b := libCmd(t, body, env...), libCmd(t, body, env...)
 	if err := a.Start(); err != nil {
 		t.Fatal(err)

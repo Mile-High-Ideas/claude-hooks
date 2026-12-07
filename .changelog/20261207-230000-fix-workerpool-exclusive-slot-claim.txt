@@ -1,0 +1,1 @@
+fix(workerpool): claim a worker slot with an O_EXCL pid file, so two runs never hold one slot on runners whose mkdir is not exclusive; pre-commit also runs go test ./... on a Linux worker

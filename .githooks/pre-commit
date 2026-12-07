@@ -11,6 +11,9 @@
 #      enabled features (currently goLint + changelog).
 #   3. Run `go test ./...` — the binary's `tests` feature targets JS
 #      package-manager workspaces and isn't viable for a Go repo.
+#   4. At the same time, run the same `go test ./...` on a Linux worker
+#      from the claude-hooks worker pool (.githooks/linux-tests.sh), as CI
+#      does on ubuntu-latest.
 
 set -euo pipefail
 
@@ -23,6 +26,14 @@ go build -o bin/pre-commit ./cmd/pre-commit/
 echo "→ Running pre-commit checks"
 ./bin/pre-commit
 
+# The same tests on a Linux worker, as CI runs them on ubuntu-latest, at the
+# same time as this machine's run. linux-tests.sh snapshots the index, so it
+# keeps git's variables.
+echo "→ Running go test ./... on Linux (.githooks/linux-tests.sh)"
+linux_log="$(mktemp -t linux-tests.XXXXXX)"
+"$repo_root/.githooks/linux-tests.sh" >"$linux_log" 2>&1 &
+linux_pid=$!
+
 echo "→ Running go test ./..."
 # The hook inherits GIT_INDEX_FILE (and GIT_DIR in a worktree) for the
 # commit being made. Tests that build throwaway repos with plain `git`
@@ -33,4 +44,13 @@ unset_git_env=()
 while IFS= read -r var; do
     unset_git_env+=(-u "$var")
 done < <(git rev-parse --local-env-vars)
-env "${unset_git_env[@]}" go test ./...
+local_status=0
+env "${unset_git_env[@]}" go test ./... || local_status=$?
+
+linux_status=0
+wait "$linux_pid" || linux_status=$?
+echo "→ go test ./... on Linux:"
+cat "$linux_log"
+rm -f "$linux_log"
+[ "$local_status" -eq 0 ] || exit "$local_status"
+exit "$linux_status"
