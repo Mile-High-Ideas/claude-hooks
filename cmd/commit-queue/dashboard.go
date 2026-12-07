@@ -77,6 +77,7 @@ func runDashboard(args []string, slotsFlag int, out, errOut io.Writer) int {
 	}
 	dash := queuedash.NewDashboard(queuedash.NewCollector(q, history, nil), history, q.SlotCount(), o.window)
 	dash.SetTargets(poolTargets)
+	dash.SetDevices(poolDevices(q.Dir()))
 	state, ingested, err := dash.State(o.window)
 	if err != nil {
 		say(errOut, "%v\n", err)

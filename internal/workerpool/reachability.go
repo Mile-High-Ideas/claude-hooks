@@ -20,6 +20,7 @@ const ReachabilityTTL = 3 * time.Minute
 // reachability is one worker's last probe as recorded.
 type reachability struct {
 	Reachable bool   `json:"reachable"`
+	Held      int    `json:"held"`
 	Error     string `json:"error,omitempty"`
 	CheckedAt int64  `json:"checkedAt"` // unix seconds
 }
@@ -28,7 +29,7 @@ type reachability struct {
 func WriteReachability(path string, statuses []Status, now time.Time) error {
 	out := map[string]reachability{}
 	for _, st := range statuses {
-		out[st.Worker.Name] = reachability{Reachable: st.Reachable, Error: st.Error, CheckedAt: now.Unix()}
+		out[st.Worker.Name] = reachability{Reachable: st.Reachable, Held: st.Held, Error: st.Error, CheckedAt: now.Unix()}
 	}
 	data, err := json.Marshal(out)
 	if err != nil {
@@ -62,4 +63,32 @@ func Unreachable(path string, now time.Time) map[string]bool {
 		}
 	}
 	return down
+}
+
+// Recorded is one worker's last probe as the dashboard recorded it.
+type Recorded struct {
+	Reachable bool
+	// Held is how many of its slot locks live runs held, from any repo.
+	Held int
+}
+
+// RecordedStatuses returns the workers' probes recorded at path within
+// ReachabilityTTL of now, by worker name. A worker with no record, or only
+// an older one, is left out; so is everything when the file is missing.
+func RecordedStatuses(path string, now time.Time) map[string]Recorded {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var recorded map[string]reachability
+	if json.Unmarshal(data, &recorded) != nil {
+		return nil
+	}
+	out := map[string]Recorded{}
+	for name, r := range recorded {
+		if now.Sub(time.Unix(r.CheckedAt, 0)) <= ReachabilityTTL {
+			out[name] = Recorded{Reachable: r.Reachable, Held: r.Held}
+		}
+	}
+	return out
 }

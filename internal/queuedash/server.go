@@ -31,6 +31,7 @@ type Dashboard struct {
 	defaultWindow int
 	now           func() time.Time
 	targets       func() []workerpool.Target
+	devices       func() (string, []WorkerDevice)
 
 	mu       sync.Mutex
 	lastAt   time.Time
@@ -69,6 +70,7 @@ func (d *Dashboard) State(window int) (DashboardState, int, error) {
 		HistoryCounts: d.history.Counts(),
 	})
 	state.Targets = d.currentTargets()
+	state.Devices = d.currentDevices(scan.Slots)
 	return state, scan.Ingested, nil
 }
 

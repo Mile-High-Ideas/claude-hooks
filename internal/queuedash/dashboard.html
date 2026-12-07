@@ -1213,10 +1213,20 @@
     </div></div>`;
       }
 
+      // Each machine's slots in use, such as "M4 1/2 · Tower 2/2 · M1 down";
+      // null without workers, when the header counts this machine's slots.
+      function deviceCounts(state) {
+        const devices = state.devices ?? [];
+        if (devices.length < 2) return null;
+        return devices
+          .map((d) => (d.down ? `${d.label} down` : `${d.label} ${d.used}/${d.slots}`))
+          .join(' · ');
+      }
+
       function renderRunning(state) {
         if (draggingId) return;
         const busy = state.running.length + state.heldWithoutRun.length;
-        $('running-count').textContent = `${busy} of ${state.slotCount} slots`;
+        $('running-count').textContent = deviceCounts(state) ?? `${busy} of ${state.slotCount} slots`;
         $('running').innerHTML = busy
           ? state.running
               .map((r) => runningCard(r, state, ''))
