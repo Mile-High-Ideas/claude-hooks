@@ -69,9 +69,22 @@ func (w Worker) Has(needs []string) bool {
 	return true
 }
 
+// DefaultLocalLabel names this machine among the targets a run can be sent
+// to when the workers file does not.
+const DefaultLocalLabel = "Local"
+
 // file is the workers file as written.
 type file struct {
-	Workers []Worker `json:"workers"`
+	// LocalLabel is what the dashboard calls this machine as a target, such
+	// as "M4".
+	LocalLabel string   `json:"localLabel"`
+	Workers    []Worker `json:"workers"`
+}
+
+// Pool is a loaded workers file.
+type Pool struct {
+	Workers    []Worker
+	LocalLabel string
 }
 
 // DefaultPath is the workers file this machine uses: WorkersFileEnv, else
@@ -91,21 +104,36 @@ func DefaultPath() string {
 	return filepath.Join(home, ".config", "claude-hooks", "workers.json")
 }
 
-// Load reads and checks the workers file at path, filling in defaults. It
-// returns ErrNotConfigured when the file does not exist.
+// Load reads and checks the workers file at path, filling in defaults, and
+// returns its workers. It returns ErrNotConfigured when the file does not
+// exist.
 func Load(path string) ([]Worker, error) {
+	pool, err := LoadPool(path)
+	return pool.Workers, err
+}
+
+// LoadPool is Load with the rest of the file.
+func LoadPool(path string) (Pool, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, ErrNotConfigured
+		return Pool{}, ErrNotConfigured
 	}
 	if err != nil {
-		return nil, fmt.Errorf("workerpool: read %s: %w", path, err)
+		return Pool{}, fmt.Errorf("workerpool: read %s: %w", path, err)
 	}
 	var f file
 	if err := json.Unmarshal(data, &f); err != nil {
-		return nil, fmt.Errorf("workerpool: parse %s: %w", path, err)
+		return Pool{}, fmt.Errorf("workerpool: parse %s: %w", path, err)
 	}
-	return normalize(f.Workers)
+	workers, err := normalize(f.Workers)
+	if err != nil {
+		return Pool{}, err
+	}
+	label := strings.TrimSpace(f.LocalLabel)
+	if label == "" {
+		label = DefaultLocalLabel
+	}
+	return Pool{Workers: workers, LocalLabel: label}, nil
 }
 
 // normalize fills in defaults and refuses a list that cannot work.

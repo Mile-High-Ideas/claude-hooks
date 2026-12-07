@@ -170,6 +170,7 @@ same remote machines (workers). The pool is one machine-wide file,
 
 ```json
 {
+  "localLabel": "M4",
   "workers": [
     { "name": "tower-ci", "host": "tower-ci", "label": "Tower", "slots": 2,
       "os": "linux", "capabilities": ["android-e2e"] },
@@ -192,6 +193,8 @@ same remote machines (workers). The pool is one machine-wide file,
   slot locks are `<root>/slot-<n>.lock` and each repository's checkout for a
   slot is `<root>/slot-<n>/<repo>`.
 - `enabled: false` takes a worker out without deleting it.
+- `localLabel` (top level) names this machine among the targets a run can be
+  sent to (see "Targets and scheduling"); `Local` without it.
 
 With no file, nothing changes: `worker pick` exits 3 and a repository's hook
 keeps its own single-runner setup.
@@ -262,6 +265,59 @@ shows "on <worker>, slot-N handed back", and the log gets `[commit-slot] <name>
 handed slot-<n> back; its checks run on <label>`. Outside a queued run
 (`COMMIT_QUEUE_RUN` unset) `handoff` does nothing, so a hook can call it
 unconditionally.
+### Targets and scheduling
+
+A repository whose pre-commit hook can run its checks where it is told opts in
+with `commitQueue.targets: true` in `.pre-commit.json`. The queue then
+schedules that repository's runs across every target: this machine's slots
+(`--slots`, 2 by default) and each enabled worker's slots. A queued run's
+target is one of:
+
+- **Auto** (the default): the queue picks.
+- **This machine**: labelled with the workers file's `localLabel`, such as
+  `"localLabel": "M4"`; `Local` without one.
+- **A worker**, by name.
+
+Each time a slot frees up, the queue walks the line in serving order and gives
+each waiter a target with a free slot:
+
+- A pinned run takes only its own target. If that target is full, the run is
+  passed over: it keeps its place and starts as soon as its target frees up,
+  and the runs behind it are not held back.
+- An Auto run takes the target with the smallest share of its slots in use. On
+  a tie a worker goes before this machine, in the order of the workers file.
+  With Tower (2 slots), M1 (1) and this Mac (2) all free, the first five Auto
+  runs go to Tower, M1, the Mac, Tower, the Mac.
+- A worker the dashboard's last probe found down takes no runs. The dashboard
+  probes every 20 seconds and records the result in
+  `<state>/workers-status.json`; a record older than three minutes, or none
+  at all, counts as reachable.
+- Otherwise the line is first come, first served, as without targets.
+
+A run sent to a worker holds no slot on this machine: it is a remote hold, as
+after `handoff`. The runner passes the target to the hook as
+`COMMIT_QUEUE_TARGET` (`local`, or the worker's name) and logs `[run-commit]
+target: <target>`. A remote hold's log also gets `[commit-slot] <name> handed
+slot-0 back; its checks run on <label>`. The hook runs its checks there, for
+example with `commit-queue worker pick --only <name>`, which picks that worker
+busy or not and exits 4 when it cannot take the run. A hook should fail the
+commit then rather than run elsewhere: the queue has counted the run against
+that worker.
+
+Runs of a repository that has not opted in, and slots taken with
+`commit-queue acquire`, always take one of this machine's slots. They are
+first come, first served among themselves, as before. Their hook gets no
+`COMMIT_QUEUE_TARGET` unless a person pinned the run.
+
+Pin a waiting run from the dashboard's target menu, next to its Cancel button,
+or from the command line:
+
+```bash
+commit-queue target issue-12 m1-ci   # or: local, auto
+```
+
+A run that has started keeps its target: a pin applies only while the run
+waits.
 ## Dashboard
 
 ```bash
@@ -273,7 +329,7 @@ commit-queue dashboard --once          # print the bottleneck summary and exit
 One page that refreshes every two seconds:
 
 - **Running:** each commit step by step against typical times, with a timeline. Slots taken with `acquire` show too, though they have no log.
-- **Waiting:** the line in serving order, with position, repo and wait time. Drag rows, or use ↑ ↓, to reorder; drop one on a running commit to swap them; Cancel takes a run out of the line.
+- **Waiting:** the line in serving order, with position, repo and wait time. With a workers file, a target menu on each waiting run picks where its checks run (see "Targets and scheduling"). Drag rows, or use ↑ ↓, to reorder; drop one on a running commit to swap them; Cancel takes a run out of the line.
 - **Running cards:** Stop and Back in line (each asks for a second click), and a skip button on each running or upcoming step.
 - **Recently finished:** results, time in slot, and whether the app test suites ran in parallel or one after another (`testConfig.parallel`).
 - **Reports:** every run whose pre-commit announced a report folder (`Reports will be written to: …`) gets a Reports button, on its running card and its row under Recently finished. It opens the run's `analysis-reports/<branch>_<stamp>/` folder grouped by check, checks that wrote `findings.txt` first: text shown inline (the last 1 MB of a long one, terminal colors stripped), screenshots and videos previewed, HTML reports in a sandboxed frame. Expanding a finished run lists the checks that wrote findings. Each step in a run's step list and timeline has its own report button once its report is written (red when it wrote findings), which opens the viewer on that step's report. While a run is still going the open viewer reloads its file list every few seconds, and a folder that is not there yet reads "Reports are still on their way from <runner>" (a remote run, whose reports its runner copies back) instead of "no longer exists", which is kept for finished runs. The folder is read where the run left it, so a removed worktree takes its reports with it.
@@ -327,6 +383,9 @@ commits share. A commit in one project waits behind a commit in another.
     "slots": 2,
     // Reclaim a slot held this long even if its owner looks alive. Default 60.
     "staleMinutes": 60,
+    // The repo's pre-commit hook takes COMMIT_QUEUE_TARGET, so the queue may
+    // schedule its runs onto remote workers (see "Targets and scheduling").
+    "targets": false,
     // Reject a longer subject before queueing; commitlint would only reject it
     // after the whole suite. 0 = off.
     "maxHeaderLength": 100,

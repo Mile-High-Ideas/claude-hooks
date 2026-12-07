@@ -34,6 +34,11 @@ type queueConfig struct {
 	// SetupScript, relative to the worktree, runs before the commit; each
 	// KEY=VALUE line it prints is added to the commit's environment.
 	SetupScript string `json:"setupScript,omitempty"`
+	// Targets says the repository's pre-commit hook takes COMMIT_QUEUE_TARGET
+	// (local, or a worker's name) and runs its checks there. Only then does
+	// the queue send its runs to remote workers; otherwise they always take
+	// one of this machine's slots.
+	Targets bool `json:"targets,omitempty"`
 }
 
 // repoInfo identifies the repository a worktree belongs to. Every worktree
@@ -144,6 +149,7 @@ func openQueue(worktree string, slotsFlag int) (*commitqueue.Queue, queueConfig,
 		Dir:        dir,
 		Slots:      slots,
 		StaleAfter: time.Duration(cfg.StaleMinutes) * time.Minute,
+		Remotes:    poolRemotes(dir),
 	})
 	return q, cfg, repo, err
 }

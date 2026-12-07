@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -75,6 +76,7 @@ func runDashboard(args []string, slotsFlag int, out, errOut io.Writer) int {
 		return 1
 	}
 	dash := queuedash.NewDashboard(queuedash.NewCollector(q, history, nil), history, q.SlotCount(), o.window)
+	dash.SetTargets(poolTargets)
 	state, ingested, err := dash.State(o.window)
 	if err != nil {
 		say(errOut, "%v\n", err)
@@ -84,6 +86,8 @@ func runDashboard(args []string, slotsFlag int, out, errOut io.Writer) int {
 		say(out, "%s", queuedash.FormatSummary(state, ingested))
 		return 0
 	}
+	// The queue keeps runs off workers this probe finds down.
+	go probeWorkersForever(context.Background(), q.Dir(), errOut)
 	addr := net.JoinHostPort(o.host, strconv.Itoa(o.port))
 	say(out, "Commit queue dashboard on http://%s (state: %s, %d runs backfilled)\n", addr, q.Dir(), ingested)
 	server := &http.Server{Addr: addr, Handler: dash.Handler(), ReadHeaderTimeout: 10 * time.Second}
