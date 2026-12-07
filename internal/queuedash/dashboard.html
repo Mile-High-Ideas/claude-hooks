@@ -1696,7 +1696,7 @@
       // check, and the artifacts a failed e2e suite left (screenshots).
       const TEXT_TAIL_BYTES = 1 << 20;
       const listings = new Map();
-      const viewer = { id: null, name: '', path: null, listing: null, seq: 0 };
+      const viewer = { id: null, name: '', path: null, listing: null, seq: 0, timer: null };
 
       function reportsButton(run) {
         if (!run.reportDir) return '';
@@ -1837,25 +1837,59 @@
         await refreshReports();
       }
 
-      async function refreshReports() {
+      function isRunning(id) {
+        return Boolean(latest?.running.some((r) => r.id === id));
+      }
+
+      // While the viewed run is still going its reports are still being
+      // written (a remote run's copied back from its runner), so the viewer
+      // reloads the listing every few seconds until the run ends.
+      function scheduleReportsRefresh() {
+        clearTimeout(viewer.timer);
+        viewer.timer = null;
+        if (!viewer.id || !$('reports').open || !isRunning(viewer.id)) return;
+        viewer.timer = setTimeout(() => refreshReports({ auto: true }), LISTING_REFRESH_MS);
+      }
+
+      // What the viewer says when a run's report folder is not there. A
+      // running run has not written its reports yet, or its runner has not
+      // sent them; only a finished run's folder is really gone.
+      function missingReportsMessage(run) {
+        if (!run || !isRunning(run.id))
+          return "This run's report folder no longer exists: its worktree was removed or its reports cleaned.";
+        if (run.where?.location === 'remote' && run.where.label)
+          return `Reports are still on their way from ${run.where.label}; this refreshes on its own.`;
+        return 'This run has not written its reports yet; this refreshes on its own.';
+      }
+
+      // An automatic refresh leaves the open file alone and only updates the
+      // file list, so a report being read does not reload or jump.
+      async function refreshReports({ auto = false } = {}) {
         const id = viewer.id;
         try {
           const listing = await loadListing(id);
           if (viewer.id !== id) return;
           viewer.listing = listing;
         } catch (error) {
-          $('rv-nav').innerHTML = `<div class="empty error">${esc(error.message)}</div>`;
+          if (viewer.id !== id) return;
+          if (!auto) $('rv-nav').innerHTML = `<div class="empty error">${esc(error.message)}</div>`;
+          scheduleReportsRefresh();
           return;
         }
+        scheduleReportsRefresh();
         const listing = viewer.listing;
         $('rv-dir').textContent = listing.dir ?? '';
         if (!listing.exists) {
           $('rv-nav').innerHTML = '';
-          $('rv-content').innerHTML =
-            '<div class="empty">This run\'s report folder no longer exists: its worktree was removed or its reports cleaned.</div>';
+          $('rv-view-head').innerHTML = '';
+          $('rv-content').innerHTML = `<div class="empty">${esc(missingReportsMessage(shownRun(id)))}</div>`;
           return;
         }
         const files = allFiles(listing);
+        if (auto && files.some((f) => f.path === viewer.path)) {
+          renderNav();
+          return;
+        }
         if (!files.some((f) => f.path === viewer.path)) {
           // A step's button names its folder: open that check's findings,
           // or its full report.
@@ -1954,6 +1988,7 @@
 
       $('rv-refresh').addEventListener('click', () => viewer.id && refreshReports());
       $('rv-close').addEventListener('click', () => $('reports').close());
+      $('reports').addEventListener('close', () => scheduleReportsRefresh());
 
       // Start from the server's --window, adding it to the list when it is
       // not one of the presets; a choice saved in this browser still wins.
