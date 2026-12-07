@@ -114,9 +114,9 @@ func TestScheduledQueueSendsRunsToWorkersAndKeepsLocalSlotsFree(t *testing.T) {
 		Remote{Name: "tower-ci", Label: "Tower", Slots: 1, Available: true},
 		Remote{Name: "m1-ci", Label: "M1", Slots: 1, Available: true},
 	)
-	a := mustAcquire(t, q, caller("a", 100))
-	b := mustAcquire(t, q, caller("b", 101))
-	c := mustAcquire(t, q, caller("c", 102))
+	a := mustAcquire(t, q, scheduled("a", 100))
+	b := mustAcquire(t, q, scheduled("b", 101))
+	c := mustAcquire(t, q, scheduled("c", 102))
 	got := []string{a.Target, b.Target, c.Target}
 	want := []string{"tower-ci", "m1-ci", TargetLocal}
 	if !reflect.DeepEqual(got, want) {
@@ -131,7 +131,7 @@ func TestScheduledQueueSendsRunsToWorkersAndKeepsLocalSlotsFree(t *testing.T) {
 		}
 	}
 	// Every target is full now: the next waits until one frees up.
-	next := startWaiting(t, q, caller("d", 103))
+	next := startWaiting(t, q, scheduled("d", 103))
 	if _, err := q.Release("b", "/repo"); err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestScheduledQueueSendsRunsToWorkersAndKeepsLocalSlotsFree(t *testing.T) {
 
 func TestScheduledQueueRunsPinnedLocalPastABusyPin(t *testing.T) {
 	q := newScheduledQueue(t, 1, Remote{Name: "m1-ci", Label: "M1", Slots: 1, Available: true})
-	mustAcquire(t, q, caller("busy-m1", 100)) // takes m1 (remote before local)
+	mustAcquire(t, q, scheduled("busy-m1", 100)) // takes m1 (remote before local)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// "pinned" waits for m1; "later" is automatic and must not wait behind it.
@@ -150,8 +150,8 @@ func TestScheduledQueueRunsPinnedLocalPastABusyPin(t *testing.T) {
 	if err := q.UpdateControl(pinnedRef, func(c *RunControl) { c.Target = "m1-ci" }); err != nil {
 		t.Fatal(err)
 	}
-	pinned := startWaiting(t, q, caller("pinned", 200))
-	later, err := q.Acquire(ctx, caller("later", 201), nil, nil)
+	pinned := startWaiting(t, q, scheduled("pinned", 200))
+	later, err := q.Acquire(ctx, scheduled("later", 201), nil, nil)
 	if err != nil {
 		t.Fatalf("Acquire(later) = %v", err)
 	}
@@ -176,5 +176,35 @@ func TestQueueWithoutRemotesIsFirstComeFirstServed(t *testing.T) {
 	s := mustAcquire(t, q, caller("a", 100))
 	if s.Number != 1 || s.Target != "" {
 		t.Errorf("slot = %+v, want slot-1 with no target", s)
+	}
+}
+
+// scheduled is a caller whose repository takes targets.
+func scheduled(name string, pid int) Caller {
+	c := caller(name, pid)
+	c.Scheduled = true
+	return c
+}
+
+// A ticket without Scheduled, such as one written by a runner from before
+// targets, is served first come, first served on this machine's slots: the
+// queue never counts it toward a worker.
+func TestUnscheduledRunsStayLocalAndInOrder(t *testing.T) {
+	q := newScheduledQueue(t, 1, Remote{Name: "tower-ci", Label: "Tower", Slots: 2, Available: true})
+	first := mustAcquire(t, q, caller("first", 100))
+	if first.Number != 1 || first.Remote() {
+		t.Fatalf("first = %+v, want slot-1 on this machine", first)
+	}
+	second := startWaiting(t, q, caller("second", 101))
+	// A scheduled run behind it goes to the free worker; second keeps waiting
+	// for the local slot.
+	if s := mustAcquire(t, q, scheduled("third", 102)); s.Target != "tower-ci" {
+		t.Errorf("third got %q, want tower-ci", s.Target)
+	}
+	if _, err := q.Release("first", "/repo"); err != nil {
+		t.Fatal(err)
+	}
+	if s := receive(t, second, "second"); s.Number != 1 || s.Remote() {
+		t.Errorf("second = %+v, want slot-1", s)
 	}
 }

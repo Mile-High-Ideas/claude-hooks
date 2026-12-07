@@ -32,7 +32,7 @@ func acquireSlot(name string, ownerPID, slotsFlag int, out io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	caller := commitqueue.Caller{Name: name, Repo: repo.CommonDir, PID: ownerPID, LocalOnly: true}
+	caller := commitqueue.Caller{Name: name, Repo: repo.CommonDir, PID: ownerPID}
 	slot, err := q.Acquire(ctx, caller,
 		func(position int) { say(out, "[commit-queue] %s waiting, position %d of the line\n", name, position) },
 		func(r commitqueue.Reclaimed) { logReclaim(out, r) },

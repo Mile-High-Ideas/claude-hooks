@@ -169,7 +169,7 @@ const WhereFileEnv = "COMMIT_QUEUE_WHERE_FILE"
 func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, gitArgs, env []string, log io.Writer, moveTo int, localOnly bool) (int, int) {
 	ctx, stop := signalContext(sigs)
 	defer stop()
-	caller := commitqueue.Caller{Name: ref.Name, Repo: ref.Repo, LocalOnly: localOnly}
+	caller := commitqueue.Caller{Name: ref.Name, Repo: ref.Repo, Scheduled: !localOnly}
 	slot, err := q.Acquire(ctx, caller,
 		func(position int) {
 			if moveTo > 0 && moveTo != position {
