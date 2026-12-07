@@ -101,7 +101,7 @@ func TestTakeoverRaceHasOneWinner(t *testing.T) {
 	writePID(t, filepath.Join(root, "slot-1.lock"), deadPID(t))
 	journal := filepath.Join(t.TempDir(), "journal")
 	traces := t.TempDir()
-	body := `exec 9>"$TRACES/$$"; BASH_XTRACEFD=9; PS4='+ $(date +%s.%N) '; set -x
+	body := `exec 9>"$TRACES/$$"; BASH_XTRACEFD=9; PS4='+ $EPOCHREALTIME '; set -x
 trap worker_release_slot EXIT; worker_acquire_slot "$ROOT" 1; echo "start $$" >>"$JOURNAL"; sleep 0.3; echo "end $$" >>"$JOURNAL"`
 	env := []string{"ROOT=" + root, "JOURNAL=" + journal, "TRACES=" + traces, "WORKER_TEST_TAKEOVER_DELAY=0.2"}
 	a, b := libCmd(t, body, env...), libCmd(t, body, env...)
