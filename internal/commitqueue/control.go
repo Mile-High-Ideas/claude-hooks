@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // RunControl is what someone has asked of a run beyond its commit. It lives
@@ -161,4 +162,43 @@ func (q *Queue) Skip(ref RunRef, steps ...string) error {
 // this RepoKey, as the dashboard knows runs. Missing is the zero value.
 func (q *Queue) ReadControlByKey(repoKey, name string) (RunControl, error) {
 	return readControl(filepath.Join(q.dir, "control", repoKey, FileSafe(name)+".json"))
+}
+
+// Unskip takes steps back off a queued run's skip list, for a skip asked of
+// a run that has not started yet. A step already skipped stays skipped.
+func (q *Queue) Unskip(ref RunRef, steps ...string) error {
+	if _, err := q.stopTarget(ref.Name, ref.Repo); err != nil {
+		return err
+	}
+	return q.UpdateControl(ref, func(ctl *RunControl) {
+		ctl.Skip = slices.DeleteFunc(ctl.Skip, func(step string) bool {
+			return slices.Contains(steps, step)
+		})
+	})
+}
+
+// EndToEndStep is the step group of every e2e suite ("End-to-end tests
+// portal"), the name a skip of all e2e uses.
+const EndToEndStep = "End-to-end tests"
+
+// SkipEnv names the variable a runner sets, when its commit starts, to the
+// steps the run was asked to skip, comma-separated. The control file
+// (ControlEnv) is only readable on this machine; this variable is what a
+// hook forwards to the checks it runs elsewhere, such as a remote runner.
+const SkipEnv = "COMMIT_QUEUE_SKIP"
+
+// JoinSkip encodes steps for SkipEnv. Step names never hold a comma.
+func JoinSkip(steps []string) string {
+	return strings.Join(steps, ",")
+}
+
+// SplitSkip decodes SkipEnv's value, dropping empty names.
+func SplitSkip(value string) []string {
+	var steps []string
+	for _, step := range strings.Split(value, ",") {
+		if step = strings.TrimSpace(step); step != "" {
+			steps = append(steps, step)
+		}
+	}
+	return steps
 }

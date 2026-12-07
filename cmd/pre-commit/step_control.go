@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,6 +26,10 @@ const ControlEnv = "COMMIT_QUEUE_CONTROL"
 // mid-step can end it and a stop can end them all.
 type stepControl struct {
 	path string
+	// fixed is the skip list the run had when its commit started
+	// (commitqueue.SkipEnv), the one a run on another machine gets, since
+	// it cannot read the control file.
+	fixed []string
 	// refresh is how stale the cached skip list may be.
 	refresh time.Duration
 	// grace is how long a skipped step's processes get after SIGTERM.
@@ -37,9 +42,10 @@ type stepControl struct {
 	skipped map[string]bool
 }
 
-func newStepControl(path string) *stepControl {
+func newStepControl(path string, fixed []string) *stepControl {
 	return &stepControl{
 		path:    path,
+		fixed:   fixed,
 		refresh: time.Second,
 		grace:   3 * time.Second,
 		running: map[string][]*exec.Cmd{},
@@ -48,7 +54,7 @@ func newStepControl(path string) *stepControl {
 }
 
 // steps is this process's step control, from the commit queue's handoff.
-var steps = newStepControl(os.Getenv(ControlEnv))
+var steps = newStepControl(os.Getenv(ControlEnv), commitqueue.SplitSkip(os.Getenv(commitqueue.SkipEnv)))
 
 // skipRequested reports whether step, or a group it belongs to ("Tests"
 // for "Tests web"), is on the skip list.
@@ -61,10 +67,11 @@ func (c *stepControl) skipRequested(step string) bool {
 	return false
 }
 
-// skipList returns the skip list, reread at most once per refresh.
+// skipList returns the skip list: the one the run started with, and the
+// control file's, reread at most once per refresh.
 func (c *stepControl) skipList() []string {
 	if c.path == "" {
-		return nil
+		return c.fixed
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -74,7 +81,7 @@ func (c *stepControl) skipList() []string {
 		}
 		c.readAt = time.Now()
 	}
-	return c.skip
+	return append(slices.Clone(c.fixed), c.skip...)
 }
 
 // beginStep announces step on w, or when it was asked to be skipped,
@@ -85,10 +92,15 @@ func beginStep(w io.Writer, step string) bool {
 		return true
 	}
 	printStatusTo(w, step, true, "skipped")
-	if !compactMode() {
-		_, _ = fmt.Fprintf(w, "   ⏩ %s skipped on request (commit-queue skip)\n", step)
-	}
+	printSkippedOnRequest(w, step)
 	return false
+}
+
+// printSkippedOnRequest says a step was skipped because someone asked, also
+// in compact mode: the commit-queue dashboard reads this line to tell an
+// asked-for skip from a suite skipped for an earlier pass.
+func printSkippedOnRequest(w io.Writer, step string) {
+	_, _ = fmt.Fprintf(w, "   ⏩ %s skipped on request (commit-queue skip)\n", step)
 }
 
 // errStepSkipped is returned for a step whose processes were ended because

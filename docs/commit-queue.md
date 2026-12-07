@@ -84,10 +84,25 @@ commit-queue skip issue-12 "Tests mobile" "End-to-end tests"
   leave half-written files staged. The CLI refuses an agent's shell
   (`CLAUDECODE` or `AI_AGENT` set), as `commit-queue require` does: skipping
   a check is the person's call.
+- **Skip e2e.** Every waiting run of a repo whose `.pre-commit.json` turns on
+  `features.e2e` has a **Skip e2e** toggle (**Run e2e** takes it back), and `commit-queue run --skip-e2e <name> ...` asks the same
+  from the start; an agent's shell is refused it, as with `skip`. It skips
+  the `End-to-end tests` group, so no e2e pass is recorded for the commit's
+  content and no `local-e2e/<suite>` status is posted for it: e2e runs on the
+  release commit / merge to main instead. The run's log says
+  `[run-commit] skipping on request: End-to-end tests`, and the dashboard
+  marks the run **e2e skipped**, in the history too. A running run gets the
+  toggle only while every e2e suite would still see it: on a run whose checks
+  went to a remote runner, the runner's checks have only the skip list the
+  commit started with, so neither the toggle nor a step's skip button is
+  offered for them.
 
 These requests travel in `<state>/control/<repo>/<name>.json`. The runner
 passes its path to the hooks as `COMMIT_QUEUE_CONTROL`, and removes it when
-the run ends.
+the run ends. When the commit starts, the runner also sets
+`COMMIT_QUEUE_SKIP` to the skip list at that moment (comma-separated step
+names). pre-commit honors both. A hook that runs checks on another machine
+forwards `COMMIT_QUEUE_SKIP` there, since the control file stays here.
 
 A stopped or requeued commit can leave the worktree as its checks left it,
 for example half-formatted if the formatter was cut off; a requeued run

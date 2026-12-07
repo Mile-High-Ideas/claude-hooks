@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -29,7 +31,14 @@ import (
 // holds a slot, and records the outcome as runs/<repo>/<name>.log and then
 // <name>.exit. The exit file is written last, through a rename, so its
 // presence means the log is complete. It returns git's exit code.
-func runCommit(name, worktree string, gitArgs []string, slotsFlag int) int {
+// runOptions are run's own flags, given before its name.
+type runOptions struct {
+	// SkipE2E asks the run to skip every e2e suite (EndToEndStep), as the
+	// dashboard's Skip e2e toggle does.
+	SkipE2E bool
+}
+
+func runCommit(name, worktree string, gitArgs []string, slotsFlag int, opts runOptions) int {
 	if err := validName(name); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 2
@@ -61,7 +70,7 @@ func runCommit(name, worktree string, gitArgs []string, slotsFlag int) int {
 	}
 	defer func() { _ = logFile.Close() }()
 
-	code := queueAndCommit(q, cfg, repo, name, abs, gitArgs, logFile)
+	code := queueAndCommit(q, cfg, repo, name, abs, gitArgs, opts, logFile)
 	if err := writeExit(exitPath, code); err != nil {
 		say(logFile, "[run-commit] could not write exit code: %v\n", err)
 	}
@@ -70,7 +79,7 @@ func runCommit(name, worktree string, gitArgs []string, slotsFlag int) int {
 
 // queueAndCommit does the work between opening the log and recording the
 // exit code.
-func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, worktree string, gitArgs []string, log io.Writer) int {
+func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, worktree string, gitArgs []string, opts runOptions, log io.Writer) int {
 	branch, _ := gitOutput(worktree, "branch", "--show-current")
 	if branch == "" {
 		branch = "detached"
@@ -93,6 +102,17 @@ func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, 
 
 	ref := commitqueue.RunRef{Name: name, Repo: repo.CommonDir}
 	defer func() { _ = q.ClearControl(ref) }()
+	// A control file left by an earlier run of this name that died is not
+	// this run's: nothing can ask this run anything before it is queued.
+	_ = q.ClearControl(ref)
+	if opts.SkipE2E {
+		if err := q.UpdateControl(ref, func(ctl *commitqueue.RunControl) {
+			ctl.Skip = append(ctl.Skip, commitqueue.EndToEndStep)
+		}); err != nil {
+			say(log, "[run-commit] could not record --skip-e2e: %v\n", err)
+			return 1
+		}
+	}
 	// Mark the commit as this run's, for `commit-queue require` in its hooks,
 	// hand the hooks the run's control file (steps to skip), and tell them
 	// where to record where their checks run.
@@ -166,7 +186,7 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 	}
 	say(log, "[commit-slot] %s holds slot-%d from %s\n", ref.Name, slot.Number, time.Unix(0, slot.StartedAt).Format("15:04:05"))
 
-	code := gitCommit(ctx, worktree, gitArgs, env, log)
+	code := gitCommit(ctx, worktree, gitArgs, withSkipEnv(q, ref, worktree, env, log), log)
 
 	if _, err := q.Release(ref.Name, ref.Repo); err != nil {
 		say(log, "[commit-slot] %s could not release slot-%d: %v\n", ref.Name, slot.Number, err)
@@ -273,4 +293,44 @@ func writeExit(path string, code int) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// withSkipEnv adds SkipEnv to env when the run was asked to skip steps by
+// the time its commit starts, and says so in the log. The hooks read later
+// skips from the control file; SkipEnv is the list they can hand to checks
+// on another machine, which cannot read that file.
+func withSkipEnv(q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, env []string, log io.Writer) []string {
+	ctl, err := q.ReadControl(ref)
+	if err != nil || len(ctl.Skip) == 0 {
+		return env
+	}
+	say(log, "[run-commit] skipping on request: %s\n", strings.Join(ctl.Skip, ", "))
+	if slices.Contains(ctl.Skip, commitqueue.EndToEndStep) {
+		if queuedash.HasE2E(worktree) {
+			say(log, "[run-commit] e2e skipped: no e2e pass is recorded for this commit's content\n")
+		} else {
+			say(log, "[run-commit] this repo's pre-commit has no e2e suites (features.e2e); there is no e2e to skip\n")
+		}
+	}
+	return append(slices.Clone(env), commitqueue.SkipEnv+"="+commitqueue.JoinSkip(ctl.Skip))
+}
+
+// runCommand parses run's own flags, which come before the name; git's
+// flags follow the worktree and are not parsed here. --skip-e2e is the
+// person's call, as a skip is: an agent's shell is refused.
+func runCommand(args []string, slotsFlag int, errOut io.Writer) int {
+	var opts runOptions
+	for len(args) > 0 && args[0] == "--skip-e2e" {
+		opts.SkipE2E = true
+		args = args[1:]
+	}
+	if len(args) < 2 {
+		say(errOut, "%s", usage)
+		return 2
+	}
+	if opts.SkipE2E && isAgentShell() {
+		say(errOut, "commit-queue run --skip-e2e refused: an agent may not skip a run's checks. Ask the person to skip e2e from their own terminal or the dashboard.\n")
+		return 1
+	}
+	return runCommit(args[0], args[1], args[2:], slotsFlag, opts)
 }
