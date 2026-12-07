@@ -55,6 +55,10 @@ type ParsedStep struct {
 type SlotLine struct {
 	Number int
 	Clock  string
+	// HandedTo is the worker a later "[commit-slot] <name> handed slot-<n>
+	// back; its checks run on <label>" line names, once the run gave its
+	// slot back to run on that worker.
+	HandedTo string
 }
 
 // CommitLine is git's "[<branch> <sha>] <subject>" line.
@@ -125,6 +129,7 @@ type Run struct {
 	SHA            *string `json:"sha"`
 	QueuedAt       *int64  `json:"queuedAt"`
 	Slot           *int    `json:"slot"`
+	HandedTo       *string `json:"handedTo"` // the worker it handed its slot back to run on
 	SlotAcquiredAt *int64  `json:"slotAcquiredAt"`
 	FinishedAt     *int64  `json:"finishedAt"`
 	ExitCode       *int    `json:"exitCode"`
@@ -278,6 +283,9 @@ type QueueSlot struct {
 	RepoKey   string `json:"repoKey"`
 	Repo      string `json:"repo"`
 	StartedAt int64  `json:"startedAt"`
+	// Worker is the worker label of a run that handed its slot back
+	// (slot 0); empty for one of this machine's slots.
+	Worker string `json:"worker,omitempty"`
 	// Where is set on a slot held without a run log (commit-queue
 	// acquire): whatever holds it runs here.
 	Where *Where `json:"where,omitempty"`

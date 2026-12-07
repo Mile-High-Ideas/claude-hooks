@@ -55,6 +55,7 @@ func BuildRun(in RunInput) Run {
 		SHA:              commitSHA(parsed.Commit),
 		QueuedAt:         queuedAt,
 		Slot:             slotNumber(parsed.Slot),
+		HandedTo:         handedTo(parsed.Slot),
 		SlotAcquiredAt:   slotAcquiredAt,
 		FinishedAt:       finishedAt,
 		ExitCode:         exitCode,
@@ -396,4 +397,12 @@ func slotNumber(slot *SlotLine) *int {
 // int64Ptr returns a pointer to a copy of v.
 func int64Ptr(v int64) *int64 {
 	return &v
+}
+
+// handedTo is the worker a run handed its slot back to, or nil.
+func handedTo(slot *SlotLine) *string {
+	if slot == nil || slot.HandedTo == "" {
+		return nil
+	}
+	return stringPtr(slot.HandedTo)
 }

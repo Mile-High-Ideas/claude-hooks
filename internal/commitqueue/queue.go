@@ -7,6 +7,7 @@
 //	<dir>/queue.lock         held (flock / LockFileEx) while state changes
 //	<dir>/tickets/<t>.json   one per waiter, named so they sort by arrival
 //	<dir>/slots/slot-<n>.json one per held slot
+//	<dir>/slots/remote-<repo>-<name>.json  a run handed off to a remote worker
 //
 // A waiter only takes a slot when its ticket is among the oldest N, where N
 // is the number of free slots, so nobody is overtaken. Tickets and slots
@@ -75,7 +76,10 @@ func (t Ticket) Arrived() int64 {
 	return t.QueuedAt
 }
 
-// Slot is a held place in the queue.
+// Slot is a held place in the queue. A run whose checks went to a remote
+// worker hands its numbered slot back (Handoff) and keeps a remote hold:
+// Number 0 and Worker set. A remote hold counts as held for Holds, Stop and
+// the dashboard, but not toward the machine's slot count.
 type Slot struct {
 	Number    int    `json:"slot"`
 	Name      string `json:"name"`
@@ -83,7 +87,16 @@ type Slot struct {
 	PID       int    `json:"pid"`
 	QueuedAt  int64  `json:"queuedAt"`  // unix nanoseconds, from the ticket
 	StartedAt int64  `json:"startedAt"` // unix nanoseconds
+	// Worker is the label of the remote worker a handed-off run's checks
+	// run on; empty for one of this machine's numbered slots.
+	Worker string `json:"worker,omitempty"`
+	// LocalSlot is the numbered slot a remote hold handed back.
+	LocalSlot int `json:"localSlot,omitempty"`
 }
+
+// Remote reports whether s is a remote hold rather than one of this
+// machine's numbered slots.
+func (s Slot) Remote() bool { return s.Number == 0 }
 
 // Caller identifies who is asking for a slot. Name and Repo together must
 // be unique among live callers; Release frees by that pair.
@@ -166,4 +179,16 @@ func (q *Queue) ticketPath(id string) string {
 
 func (q *Queue) slotPath(n int) string {
 	return filepath.Join(q.slotDir(), fmt.Sprintf("slot-%d.json", n))
+}
+
+func (q *Queue) remotePath(name, repo string) string {
+	return filepath.Join(q.slotDir(), "remote-"+RepoKey(repo)+"-"+FileSafe(name)+".json")
+}
+
+// pathOf is the file that records s.
+func (q *Queue) pathOf(s Slot) string {
+	if s.Remote() {
+		return q.remotePath(s.Name, s.Repo)
+	}
+	return q.slotPath(s.Number)
 }

@@ -259,6 +259,7 @@ func queueSlots(snap commitqueue.Snapshot) []QueueSlot {
 			RepoKey:   commitqueue.RepoKey(s.Repo),
 			Repo:      commitqueue.RepoLabel(s.Repo),
 			StartedAt: s.StartedAt / int64(time.Millisecond),
+			Worker:    s.Worker,
 		})
 	}
 	return out

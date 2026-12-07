@@ -161,6 +161,107 @@ Where it shows:
   (`{"location":"local"|"remote"|"mixed","label":"..."}`), so the history and
   statistics keep it after the logs are gone.
 
+## Remote worker pool
+
+Several repositories on this machine can send their pre-commit checks to the
+same remote machines (workers). The pool is one machine-wide file,
+`~/.config/claude-hooks/workers.json` (`$XDG_CONFIG_HOME/claude-hooks/…`, or
+`CLAUDE_HOOKS_WORKERS` for another path):
+
+```json
+{
+  "workers": [
+    { "name": "tower-ci", "host": "tower-ci", "label": "Tower", "slots": 2,
+      "os": "linux", "capabilities": ["android-e2e"] },
+    { "name": "m1-ci", "host": "m1-ci", "label": "M1", "slots": 2,
+      "os": "macos", "capabilities": ["ios-e2e"] },
+    { "name": "pi", "host": "pi-ci", "label": "Pi", "slots": 1,
+      "os": "linux", "capabilities": ["light"], "enabled": false }
+  ]
+}
+```
+
+- `host`: the ssh destination, usually an `~/.ssh/config` alias. Probes and
+  runs use `ssh -o BatchMode=yes`, so the key must work without a prompt.
+- `slots`: how many runs it takes at once, **from every repository
+  together**.
+- `os` (`linux` or `macos`) counts as a capability. The others are free-form:
+  a repository asks for what its run needs (`android-e2e`, `ios-e2e`, or
+  `light` for a machine that should only take light checks).
+- `root` (default `precommit`, relative to the worker's home): the worker's
+  slot locks are `<root>/slot-<n>.lock` and each repository's checkout for a
+  slot is `<root>/slot-<n>/<repo>`.
+- `enabled: false` takes a worker out without deleting it.
+
+With no file, nothing changes: `worker pick` exits 3 and a repository's hook
+keeps its own single-runner setup.
+
+### Picking a worker
+
+```bash
+commit-queue worker list    # each worker: held slots and load, or why it is unreachable
+commit-queue worker pick --needs linux --prefer android-e2e
+```
+
+`pick` probes every enabled worker at once over ssh (`--timeout`, default 4s
+each), counting the slot locks a live process holds. Among workers that are
+reachable, have every `--needs` capability and have a free slot, it prefers the
+one with the most `--prefer` capabilities, then the smallest share of its slots
+held, then the lowest load per CPU, then the order of the file. It prints
+`WORKER_NAME`, `WORKER_HOST`, `WORKER_LABEL`, `WORKER_ROOT`, `WORKER_SLOTS`,
+`WORKER_OS`, `WORKER_CAPABILITIES` and `WORKER_REASON` as single-quoted shell
+assignments, safe for a hook to `eval` (`--json` for JSON). `WORKER_NAME` is
+empty when the run should stay here: no capable worker answered, or every one
+was busy. With `--when-busy wait`, a run whose workers are all busy goes to the
+best of them anyway and waits there for a slot. Exit codes: 0 (a choice, local
+included), 3 (no workers file), 1 (a broken workers file).
+
+`WORKER_LABEL` is meant for the `label` of the where file (see "Where a run's
+checks ran") and `WORKER_REASON` for its `reason`, so the dashboard's badge
+names the worker.
+
+### On the worker
+
+`commit-queue worker lib` prints a bash library for the repository's runner
+script to run behind, so a worker needs nothing from claude-hooks installed:
+
+```bash
+{ commit-queue worker lib; cat scripts/runner.sh; } | ssh "$WORKER_HOST" bash -s -- ...
+```
+
+| Function | Does |
+| --- | --- |
+| `worker_acquire_slot <root> <slots>` | waits for the lowest free `slot-<n>.lock` (a directory holding the owner's pid, made with an atomic `mkdir`); a lock whose owner is dead is taken over under a second `.takeover` lock, so two runs never both win. Sets `WORKER_SLOT` and `WORKER_LOCK`; call `worker_release_slot` from the runner's EXIT trap |
+| `worker_slot_held <root> <n>` | a live process holds slot `<n>` |
+| `worker_apply_slot_limits <slots>` | gives the run its share of the CPUs: `GOMAXPROCS` = CPUs/slots, and half that for `VITEST_MAX_WORKERS`, `JEST_MAX_WORKERS` and `E2E_WORKERS`; values already set win |
+| `worker_sweep_stale <root> <pattern>` | stops processes matching `<pattern>` (`pgrep -f`) whose working directory is in a slot no live run holds, or in this run's own slot; a run killed mid-check leaves such servers behind |
+| `worker_process_cwd <pid>` | a process's working directory: `/proc` on Linux, `lsof` on macOS |
+
+Everything about one repository stays in that repository: installing
+dependencies, building shared packages, local database setup, secrets, and
+which test suites a worker may run.
+
+### Freeing the local slot
+
+A run whose checks went to a worker leaves this machine mostly idle, but would
+hold one of its slots for the whole run. Once the hook has sent its checks off,
+and has nothing heavy left to run here, it calls:
+
+```bash
+commit-queue handoff "$WORKER_LABEL"
+```
+
+That turns the run's numbered slot into a remote hold
+(`slots/remote-<repo>-<name>.json`, slot number 0) and hands the slot to the
+next waiter. The run still counts as held: `holds`, `require`, `stop`,
+`requeue` and the dashboard see it, and the runner removes the hold when the
+commit ends; a hold whose runner died is reaped like a slot. Remote holds do
+not count toward this machine's slots: how many runs a worker takes at once is
+up to its own slot locks. `status` lists such a run as `remote`, the dashboard
+shows "on <worker>, slot-N handed back", and the log gets `[commit-slot] <name>
+handed slot-<n> back; its checks run on <label>`. Outside a queued run
+(`COMMIT_QUEUE_RUN` unset) `handoff` does nothing, so a hook can call it
+unconditionally.
 ## Dashboard
 
 ```bash

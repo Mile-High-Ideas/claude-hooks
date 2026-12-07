@@ -16,6 +16,8 @@
 //	commit-queue dashboard [--port 4180] [--window 50] [--once]
 //	commit-queue holds <name>
 //	commit-queue require
+//	commit-queue handoff <worker label>
+//	commit-queue worker pick|list|lib
 //
 // `run` is the usual entry point. Start it detached so it outlives the
 // agent that queued it:
@@ -51,6 +53,8 @@ const usage = `usage:
   commit-queue dashboard [--host 127.0.0.1] [--port 4180] [--window 50] [--once]
   commit-queue holds <name>     exit 0 if <name> holds a slot through a live runner
   commit-queue require          commit hook gate: refuse an agent's unqueued commit
+  commit-queue handoff <label>   from a hook: free this run's local slot while its checks run on a worker
+  commit-queue worker pick|list|lib  the remote worker pool (~/.config/claude-hooks/workers.json)
 
 Global flag (before the command): --slots <n>, or COMMIT_QUEUE_SLOTS.
 `
@@ -154,6 +158,14 @@ func dispatch(args []string, out, errOut io.Writer) int {
 		return 1
 	case "require":
 		return requireQueued(errOut)
+	case "handoff":
+		if len(cmdArgs) != 1 {
+			say(errOut, "%s", usage)
+			return 2
+		}
+		return handoffRun(cmdArgs[0], out, errOut)
+	case "worker":
+		return runWorker(cmdArgs, out, errOut)
 	default:
 		say(errOut, "unknown command %q\n%s", cmd, usage)
 		return 2
