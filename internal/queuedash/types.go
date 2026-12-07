@@ -303,6 +303,9 @@ type QueueTicket struct {
 	RepoKey  string `json:"repoKey"`
 	Repo     string `json:"repo"`
 	QueuedAt int64  `json:"queuedAt"`
+	// Scheduled is whether the queue may send the run to any target: its
+	// repository's hook takes COMMIT_QUEUE_TARGET (commitQueue.targets).
+	Scheduled bool `json:"scheduled,omitempty"`
 }
 
 // WaitingView is one waiter as the page shows it. Position 1 is next.
@@ -324,6 +327,9 @@ type WaitingView struct {
 	Target string `json:"target,omitempty"`
 	// HasE2E is whether the run's pre-commit config has e2e suites.
 	HasE2E bool `json:"hasE2E,omitempty"`
+	// Scheduled is whether the run can be sent to a target; the page offers
+	// the target menu only then (or to clear a pin already set).
+	Scheduled bool `json:"scheduled,omitempty"`
 	// Where is where a requeued run's checks ran last time, if known.
 	Where    *Where `json:"where"`
 	QueuedAt int64  `json:"queuedAt"`

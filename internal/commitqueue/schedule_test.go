@@ -94,7 +94,7 @@ func TestRemoteCapacitiesCountHoldsByTargetOrLabel(t *testing.T) {
 		{Number: 0, Worker: "Tower"}, // handed off by its own hook
 		{Number: 1, Target: "local"},
 	}
-	got := remoteCapacities(remotes, held)
+	got := remoteCapacities(remotes, held, nil)
 	want := []capacity{{target: "tower-ci", slots: 2, used: 2}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("remoteCapacities() = %+v, want %+v (an unavailable worker takes nothing)", got, want)
@@ -206,5 +206,42 @@ func TestUnscheduledRunsStayLocalAndInOrder(t *testing.T) {
 	}
 	if s := receive(t, second, "second"); s.Number != 1 || s.Remote() {
 		t.Errorf("second = %+v, want slot-1", s)
+	}
+}
+
+// A run that keeps this machine's slot while its hook sends the checks to a
+// worker fills that worker: the incident was a third run sent to a Tower two
+// such runs already filled while the M1 sat idle.
+func TestRemoteCapacitiesCountLocalSlotsRunningOnAWorker(t *testing.T) {
+	remotes := []Remote{
+		{Name: "tower-ci", Label: "Tower", Slots: 2, Available: true},
+		{Name: "m1-ci", Label: "M1", Slots: 1, Available: true},
+	}
+	held := []Slot{
+		{Number: 1, Name: "by-name", Target: "local"},
+		{Number: 2, Name: "by-label", Target: "local"},
+		{Number: 3, Name: "here", Target: "local"},
+		{Number: 0, Name: "handed-off", Worker: "Tower", Target: "tower-ci"},
+	}
+	workerOf := func(s Slot) string {
+		switch s.Name {
+		case "by-name":
+			return "tower-ci"
+		case "by-label":
+			return "Tower"
+		case "handed-off":
+			return "tower-ci" // a remote hold is counted once, by its target
+		}
+		return ""
+	}
+	got := remoteCapacities(remotes, held, workerOf)
+	want := []capacity{{target: "tower-ci", slots: 2, used: 3}, {target: "m1-ci", slots: 1, used: 0}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("remoteCapacities() = %+v, want %+v", got, want)
+	}
+	assigned := assignTargets([]Ticket{{ID: "next", Scheduled: true}}, func(Ticket) string { return "" },
+		capacity{target: TargetLocal, slots: 3, used: 3}, got)
+	if assigned["next"] != "m1-ci" {
+		t.Errorf("the next automatic run went to %q, want m1-ci (Tower is full)", assigned["next"])
 	}
 }

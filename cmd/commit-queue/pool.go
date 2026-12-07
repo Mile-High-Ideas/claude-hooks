@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"io"
+	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/milehighideas/claude-hooks/internal/commitqueue"
+	"github.com/milehighideas/claude-hooks/internal/queuedash"
 	"github.com/milehighideas/claude-hooks/internal/workerpool"
 )
 
@@ -30,6 +32,25 @@ func poolRemotes(stateDir string) func() []commitqueue.Remote {
 			out = append(out, commitqueue.Remote{Name: w.Name, Label: w.Label, Slots: w.Slots, Available: !down[w.Name]})
 		}
 		return out
+	}
+}
+
+// slotWorker names the runner a held slot's checks run on, from the where
+// file its hook wrote (<state>/runs/<repo>/<name>.where.json), or "" when
+// they run here or the hook has not said yet. A where file older than the
+// slot belongs to an earlier run of the same name and is ignored.
+func slotWorker(stateDir string) func(commitqueue.Slot) string {
+	return func(s commitqueue.Slot) string {
+		path := queuedash.WhereFile(filepath.Join(stateDir, "runs", commitqueue.RepoKey(s.Repo)), s.Name)
+		info, err := os.Stat(path)
+		if err != nil || info.ModTime().UnixNano() < s.StartedAt {
+			return ""
+		}
+		where := queuedash.ReadWhere(path)
+		if where == nil || where.Location != queuedash.LocationRemote {
+			return ""
+		}
+		return where.Runner
 	}
 }
 

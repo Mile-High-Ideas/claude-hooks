@@ -510,3 +510,23 @@ func pendingWhereLabel(pending []PendingStep, name string) string {
 	}
 	return "missing"
 }
+
+// The page offers the target menu only for a run whose repository's hook
+// takes a target; the ticket's Scheduled flag says so.
+func TestBuildDashboardStateWaitingCarriesScheduled(t *testing.T) {
+	state := BuildDashboardState(StateInput{
+		NowMs: 100_000,
+		Tickets: []QueueTicket{
+			{ID: "1", Name: "opted-in", RepoKey: "camcoapp-1", Repo: "camcoapp", QueuedAt: 10_000, Scheduled: true},
+			{ID: "2", Name: "not-opted-in", RepoKey: "upc-me-1", Repo: "upc-me", QueuedAt: 20_000},
+		},
+	})
+	got := map[string]bool{}
+	for _, w := range state.Waiting {
+		got[w.Name] = w.Scheduled
+	}
+	want := map[string]bool{"opted-in": true, "not-opted-in": false}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("scheduled = %v, want %v", got, want)
+	}
+}

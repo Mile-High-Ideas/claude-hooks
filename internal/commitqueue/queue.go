@@ -45,6 +45,12 @@ type Options struct {
 	// workers file or reachability takes effect at once. With none, every
 	// run takes one of the Slots, first come first served.
 	Remotes func() []Remote
+	// WorkerOf, when set, names the worker a held slot's checks run on
+	// while the run keeps this machine's slot (its hook sent them to a
+	// worker without handing the slot back), or "" when they run here. The
+	// scheduler counts those runs against the worker's slots, so it never
+	// sends another run to a worker those already fill.
+	WorkerOf func(Slot) string
 	// Now and ProcessAlive are replaced in tests.
 	Now          func() time.Time
 	ProcessAlive func(pid int) bool
@@ -59,6 +65,7 @@ type Queue struct {
 	now          func() time.Time
 	processAlive func(pid int) bool
 	remotes      func() []Remote
+	workerOf     func(Slot) string
 }
 
 // Ticket is a caller waiting for a slot.
@@ -159,6 +166,7 @@ func New(opts Options) (*Queue, error) {
 		now:          opts.Now,
 		processAlive: opts.ProcessAlive,
 		remotes:      opts.Remotes,
+		workerOf:     opts.WorkerOf,
 	}
 	if q.slots <= 0 {
 		q.slots = DefaultSlots

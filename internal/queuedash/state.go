@@ -169,13 +169,14 @@ func waitingViews(in StateInput) []WaitingView {
 	views := make([]WaitingView, 0, len(in.Tickets))
 	for i, t := range in.Tickets {
 		view := WaitingView{
-			Position: i + 1,
-			ID:       t.ID,
-			Name:     t.Name,
-			RepoKey:  t.RepoKey,
-			Repo:     t.Repo,
-			QueuedAt: t.QueuedAt,
-			WaitMs:   max(0, in.NowMs-t.QueuedAt),
+			Position:  i + 1,
+			ID:        t.ID,
+			Name:      t.Name,
+			RepoKey:   t.RepoKey,
+			Repo:      t.Repo,
+			QueuedAt:  t.QueuedAt,
+			WaitMs:    max(0, in.NowMs-t.QueuedAt),
+			Scheduled: t.Scheduled,
 		}
 		if r, ok := waitingRunFor(in.Runs, t); ok {
 			view.Branch = r.Branch
