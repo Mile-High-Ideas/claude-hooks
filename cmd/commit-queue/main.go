@@ -37,7 +37,7 @@ import (
 )
 
 const usage = `usage:
-  commit-queue run <name> <worktree> <git commit args...>
+  commit-queue run [--skip-e2e] <name> <worktree> <git commit args...>
   commit-queue acquire <name> [--pid <owner pid>]
   commit-queue release <name>
   commit-queue move <name> <position>   reorder the line; 1 is next
@@ -75,12 +75,7 @@ func dispatch(args []string, out, errOut io.Writer) int {
 	cmd, cmdArgs := rest[0], rest[1:]
 	switch cmd {
 	case "run":
-		// git's own flags follow, so they are not parsed here.
-		if len(cmdArgs) < 2 {
-			say(errOut, "%s", usage)
-			return 2
-		}
-		return runCommit(cmdArgs[0], cmdArgs[1], cmdArgs[2:], *slots)
+		return runCommand(cmdArgs, *slots, errOut)
 	case "acquire":
 		return runAcquire(cmdArgs, *slots, out, errOut)
 	case "release":

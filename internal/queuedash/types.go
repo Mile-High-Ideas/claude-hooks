@@ -80,9 +80,13 @@ type ParsedLog struct {
 	Released      bool
 	// Requeues counts the times the run was sent back to the line.
 	Requeues int
-	Steps    []ParsedStep
-	Commit   *CommitLine
-	LastLine *string
+	// SkippedOnRequest lists the steps the run was asked to skip, from the
+	// runner's "skipping on request" line and pre-commit's "skipped on
+	// request" lines.
+	SkippedOnRequest []string
+	Steps            []ParsedStep
+	Commit           *CommitLine
+	LastLine         *string
 }
 
 // RunStep is one step of a run with absolute times.
@@ -132,8 +136,15 @@ type Run struct {
 	Requeues int `json:"requeues"`
 	// SkipRequested lists the steps someone asked this unfinished run to
 	// skip (commit-queue skip, or the dashboard).
-	SkipRequested []string  `json:"skipRequested"`
-	Steps         []RunStep `json:"steps"`
+	SkipRequested []string `json:"skipRequested"`
+	// SkippedOnRequest lists the steps the run's log says were skipped
+	// because someone asked (commit-queue skip, --skip-e2e, the dashboard).
+	// Unlike SkipRequested it outlives the run, in the history.
+	SkippedOnRequest []string `json:"skippedOnRequest,omitempty"`
+	// HasE2E is whether an unfinished run's pre-commit config has e2e suites
+	// (features.e2e), the runs the Skip e2e toggle is for.
+	HasE2E bool      `json:"hasE2E,omitempty"`
+	Steps  []RunStep `json:"steps"`
 	// Where is where the run's checks ran (Tower or Local), from its
 	// where file. A run that started without one is AssumedLocal; only a
 	// run still waiting for its first slot has nil.
@@ -292,6 +303,11 @@ type WaitingView struct {
 	Branch   *string `json:"branch"`
 	Subject  *string `json:"subject"`
 	Worktree *string `json:"worktree"`
+	// SkipRequested lists the steps someone asked the run to skip before
+	// it starts (the dashboard's Skip e2e, commit-queue run --skip-e2e).
+	SkipRequested []string `json:"skipRequested"`
+	// HasE2E is whether the run's pre-commit config has e2e suites.
+	HasE2E bool `json:"hasE2E,omitempty"`
 	// Where is where a requeued run's checks ran last time, if known.
 	Where    *Where `json:"where"`
 	QueuedAt int64  `json:"queuedAt"`

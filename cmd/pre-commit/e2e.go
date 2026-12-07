@@ -373,6 +373,7 @@ func runOrSkipSuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) e
 		// start; a skip mid-run still needs one.
 		if output != "" || steps.wasSkipped(e2eStepName(suite)) {
 			printStatusTo(w, e2eStepName(suite), true, "skipped")
+			printSkippedOnRequest(w, e2eStepName(suite))
 		}
 		_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.Name, "Skipped on request (commit-queue skip).", false)
 		return nil

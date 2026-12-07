@@ -182,6 +182,8 @@ func waitingViews(in StateInput) []WaitingView {
 			view.Subject = r.Subject
 			view.Worktree = r.Worktree
 			view.Where = r.Where
+			view.SkipRequested = r.SkipRequested
+			view.HasE2E = r.HasE2E
 		}
 		views = append(views, view)
 	}

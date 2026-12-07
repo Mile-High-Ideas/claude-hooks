@@ -202,3 +202,41 @@ func readLines(t *testing.T, path string) []string {
 	}
 	return strings.Fields(string(data))
 }
+
+// A suite skipped on request never ran, so it must not record a pass: the
+// pass store is what posts local-e2e/<suite> for the commit's content.
+func TestCheckE2ERecordsNoPassForASuiteSkippedOnRequest(t *testing.T) {
+	stage := newE2ERepo(t)
+	stage("apps/web/a.ts", "one")
+	reportDir = t.TempDir()
+	t.Cleanup(func() { reportDir = "" })
+	runs := filepath.Join(t.TempDir(), "runs.txt")
+	config := E2EConfig{
+		LockFile:    filepath.Join(t.TempDir(), "e2e.lock"),
+		CachePasses: true,
+		Suites: []E2ESuite{
+			{Name: "web", Paths: []string{"apps/web/"}, Command: "sh", Args: []string{"-c", "echo web >> " + runs}},
+		},
+	}
+	files := []string{"apps/web/a.ts"}
+
+	previous := steps
+	steps = newStepControl("", []string{"End-to-end tests"})
+	var skipped bytes.Buffer
+	err := checkE2E(&skipped, files, false, config)
+	steps = previous
+	if err != nil {
+		t.Fatalf("a skipped suite should not fail the check: %v", err)
+	}
+	if !strings.Contains(skipped.String(), "⏩ End-to-end tests web skipped on request") {
+		t.Errorf("want the skipped-on-request line:\n%s", skipped.String())
+	}
+	if entries, _ := os.ReadDir(e2ePassStore(config)); len(entries) != 0 {
+		t.Errorf("a skipped suite recorded %d passes", len(entries))
+	}
+
+	_ = checkE2E(&bytes.Buffer{}, files, false, config)
+	if got := readLines(t, runs); len(got) != 1 {
+		t.Errorf("runs %v: the next run of the same content should run the suite", got)
+	}
+}
