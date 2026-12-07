@@ -130,7 +130,7 @@ func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, 
 
 	moveTo := 0
 	for {
-		code, requeueAt := commitAttempt(sigs, q, ref, worktree, gitArgs, env, log, moveTo)
+		code, requeueAt := commitAttempt(sigs, q, ref, worktree, gitArgs, env, log, moveTo, !cfg.Targets)
 		if requeueAt == 0 {
 			return code
 		}
@@ -164,11 +164,12 @@ const WhereFileEnv = "COMMIT_QUEUE_WHERE_FILE"
 // commitAttempt waits for a slot, moving to position moveTo first when it is
 // above zero, runs the commit, and frees the slot. When a stop ended the
 // commit and a requeue was asked for, it returns that position so the run
-// goes back in line; otherwise 0 and the exit code.
-func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, gitArgs, env []string, log io.Writer, moveTo int) (int, int) {
+// goes back in line; otherwise 0 and the exit code. A localOnly run never
+// goes to a remote worker: its hook does not take a target.
+func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, gitArgs, env []string, log io.Writer, moveTo int, localOnly bool) (int, int) {
 	ctx, stop := signalContext(sigs)
 	defer stop()
-	caller := commitqueue.Caller{Name: ref.Name, Repo: ref.Repo}
+	caller := commitqueue.Caller{Name: ref.Name, Repo: ref.Repo, LocalOnly: localOnly}
 	slot, err := q.Acquire(ctx, caller,
 		func(position int) {
 			if moveTo > 0 && moveTo != position {
@@ -186,7 +187,11 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 	}
 	say(log, "[commit-slot] %s holds slot-%d from %s\n", ref.Name, slot.Number, time.Unix(0, slot.StartedAt).Format("15:04:05"))
 
-	code := gitCommit(ctx, worktree, gitArgs, withSkipEnv(q, ref, worktree, env, log), log)
+	if slot.Remote() {
+		say(log, "[commit-slot] %s handed slot-0 back; its checks run on %s\n", ref.Name, slot.Worker)
+	}
+
+	code := gitCommit(ctx, worktree, gitArgs, withTargetEnv(q, ref, slot, localOnly, withSkipEnv(q, ref, worktree, env, log), log), log)
 
 	if _, err := q.Release(ref.Name, ref.Repo); err != nil {
 		say(log, "[commit-slot] %s could not release slot-%d: %v\n", ref.Name, slot.Number, err)
@@ -333,4 +338,26 @@ func runCommand(args []string, slotsFlag int, errOut io.Writer) int {
 		return 1
 	}
 	return runCommit(args[0], args[1], args[2:], slotsFlag, opts)
+}
+
+// withTargetEnv adds TargetEnv for the run's hook: where the queue sent it
+// (this machine, or a worker for a remote hold), or where someone pinned it.
+// A local-only run's queue placement is not passed on: its repository has
+// not said its hook schedules by target, so the hook keeps choosing for
+// itself, and only a person's pin reaches it. Without one it chooses.
+func withTargetEnv(q *commitqueue.Queue, ref commitqueue.RunRef, slot commitqueue.Slot, localOnly bool, env []string, log io.Writer) []string {
+	target := slot.Target
+	if localOnly {
+		target = ""
+	}
+	if target == "" {
+		if ctl, err := q.ReadControl(ref); err == nil {
+			target = ctl.Target
+		}
+	}
+	if target == "" {
+		return env
+	}
+	say(log, "[run-commit] target: %s\n", target)
+	return append(slices.Clone(env), commitqueue.TargetEnv+"="+target)
 }

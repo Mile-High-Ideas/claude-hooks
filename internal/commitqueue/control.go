@@ -20,6 +20,9 @@ type RunControl struct {
 	RequeueAt int `json:"requeueAt,omitempty"`
 	// Skip names steps the run's pre-commit check should skip.
 	Skip []string `json:"skip,omitempty"`
+	// Target is where the run's checks should run: TargetLocal or a
+	// remote worker's name. Empty leaves the choice to the hook.
+	Target string `json:"target,omitempty"`
 }
 
 // RunRef names a run: its name within a repository.

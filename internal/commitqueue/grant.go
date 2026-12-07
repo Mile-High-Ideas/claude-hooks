@@ -69,11 +69,12 @@ func (q *Queue) Acquire(ctx context.Context, c Caller, onWait func(position int)
 func (q *Queue) enqueue(c Caller) (Ticket, []Reclaimed, error) {
 	now := q.now().UnixNano()
 	t := Ticket{
-		ID:       fmt.Sprintf("%020d-%d", now, c.waiterPID()),
-		Name:     c.Name,
-		Repo:     c.Repo,
-		PID:      c.waiterPID(),
-		QueuedAt: now,
+		ID:        fmt.Sprintf("%020d-%d", now, c.waiterPID()),
+		Name:      c.Name,
+		Repo:      c.Repo,
+		PID:       c.waiterPID(),
+		QueuedAt:  now,
+		LocalOnly: c.LocalOnly,
 	}
 	var reclaimed []Reclaimed
 	err := q.withLock(func() error {
@@ -116,18 +117,24 @@ func (q *Queue) tryGrant(t Ticket, c Caller) (*Slot, int, []Reclaimed, error) {
 			return fmt.Errorf("commitqueue: ticket for %q disappeared", c.Name)
 		}
 		free := freeSlotNumbers(held, q.slots)
-		if position > len(free) {
-			return nil
-		}
 		slot := Slot{
-			Number:    free[position-1],
 			Name:      c.Name,
 			Repo:      c.Repo,
 			PID:       c.slotPID(),
 			QueuedAt:  t.Arrived(),
 			StartedAt: q.now().UnixNano(),
 		}
-		if err := writeNewJSON(q.slotPath(slot.Number), slot); err != nil {
+		if remotes := q.currentRemotes(); len(remotes) > 0 {
+			if !q.scheduleGrant(&slot, t, waiting, held, free, remotes) {
+				return nil
+			}
+		} else {
+			if position > len(free) {
+				return nil
+			}
+			slot.Number = free[position-1]
+		}
+		if err := writeNewJSON(q.pathOf(slot), slot); err != nil {
 			return err
 		}
 		granted = &slot

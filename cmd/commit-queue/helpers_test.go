@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/milehighideas/claude-hooks/internal/workerpool"
 )
 
 // isolate unsets every GIT_* variable and points the queue at a temporary
@@ -27,6 +29,8 @@ func isolate(t *testing.T) string {
 	}
 	dir := t.TempDir()
 	t.Setenv("COMMIT_QUEUE_DIR", dir)
+	// This machine's workers file would send runs to real workers.
+	t.Setenv(workerpool.WorkersFileEnv, filepath.Join(dir, "no-workers.json"))
 	return dir
 }
 

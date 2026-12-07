@@ -40,6 +40,11 @@ type Options struct {
 	StaleAfter time.Duration
 	// Poll is how often a blocked waiter re-checks for a free slot.
 	Poll time.Duration
+	// Remotes, when set, lists the remote workers the queue schedules runs
+	// onto besides its own Slots. It is read on every grant, so a changed
+	// workers file or reachability takes effect at once. With none, every
+	// run takes one of the Slots, first come first served.
+	Remotes func() []Remote
 	// Now and ProcessAlive are replaced in tests.
 	Now          func() time.Time
 	ProcessAlive func(pid int) bool
@@ -53,6 +58,7 @@ type Queue struct {
 	poll         time.Duration
 	now          func() time.Time
 	processAlive func(pid int) bool
+	remotes      func() []Remote
 }
 
 // Ticket is a caller waiting for a slot.
@@ -62,6 +68,9 @@ type Ticket struct {
 	Repo     string `json:"repo"`
 	PID      int    `json:"pid"`
 	QueuedAt int64  `json:"queuedAt"` // unix nanoseconds; the serving order
+	// LocalOnly keeps the run on this machine's slots: its hook does not
+	// take a target (commitQueue.targets), or it is not a commit.
+	LocalOnly bool `json:"localOnly,omitempty"`
 	// EnqueuedAt is when the ticket really joined, set once a reorder moves
 	// QueuedAt away from it. Zero means QueuedAt is still the arrival.
 	EnqueuedAt int64 `json:"enqueuedAt,omitempty"`
@@ -92,6 +101,10 @@ type Slot struct {
 	Worker string `json:"worker,omitempty"`
 	// LocalSlot is the numbered slot a remote hold handed back.
 	LocalSlot int `json:"localSlot,omitempty"`
+	// Target is where the queue sent the run's checks, when remote workers
+	// are configured: TargetLocal for one of this machine's slots, or the
+	// worker's name for a remote hold. Empty when the hook chooses.
+	Target string `json:"target,omitempty"`
 }
 
 // Remote reports whether s is a remote hold rather than one of this
@@ -111,6 +124,10 @@ type Caller struct {
 	// Acquire, so a waiter that is killed leaves a ticket that is reaped
 	// rather than one that blocks the line. Zero means this process.
 	WaiterPID int
+	// LocalOnly keeps the caller on this machine's slots, never a remote
+	// worker: for work that is not a commit, and for a repository whose
+	// hook does not take COMMIT_QUEUE_TARGET.
+	LocalOnly bool
 }
 
 func (c Caller) slotPID() int {
@@ -139,6 +156,7 @@ func New(opts Options) (*Queue, error) {
 		poll:         opts.Poll,
 		now:          opts.Now,
 		processAlive: opts.ProcessAlive,
+		remotes:      opts.Remotes,
 	}
 	if q.slots <= 0 {
 		q.slots = DefaultSlots

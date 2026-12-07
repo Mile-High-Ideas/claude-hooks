@@ -1,0 +1,171 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/milehighideas/claude-hooks/internal/commitqueue"
+	"github.com/milehighideas/claude-hooks/internal/workerpool"
+)
+
+const poolFile = `{"localLabel":"M4","workers":[
+  {"name":"tower-ci","host":"tower-ci","label":"Tower","slots":1,"os":"linux"},
+  {"name":"m1-ci","host":"m1-ci","label":"M1","slots":1,"os":"macos"}
+]}`
+
+// withPool points the workers file at a pool of tower-ci and m1-ci.
+func withPool(t *testing.T) {
+	t.Helper()
+	t.Setenv(workerpool.WorkersFileEnv, workersFile(t, poolFile))
+}
+
+// waitingRun queues name behind a held slot in repo's queue, so it waits.
+func waitingRun(t *testing.T, name string) *commitqueue.Queue {
+	t.Helper()
+	q, _, info, err := openQueue(".", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q2, _ := commitqueue.New(commitqueue.Options{Dir: q.Dir(), Slots: 1, Poll: time.Millisecond})
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := q2.Acquire(ctx, commitqueue.Caller{Name: "holder", Repo: info.CommonDir}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	waitCtx, stop := context.WithCancel(context.Background())
+	queued := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = q2.Acquire(waitCtx, commitqueue.Caller{Name: name, Repo: info.CommonDir}, func(int) { close(queued) }, nil)
+	}()
+	t.Cleanup(func() { stop(); <-done })
+	<-queued
+	return q2
+}
+
+func TestTargetCommandPinsAWaitingRun(t *testing.T) {
+	isolate(t)
+	withPool(t)
+	chdir(t, newRepo(t))
+	waitingRun(t, "issue-9")
+	repo, _ := resolveRepo(".")
+	q, _, _, _ := openQueue(".", 1)
+	ref := commitqueue.RunRef{Name: "issue-9", Repo: repo.CommonDir}
+
+	var out, errOut bytes.Buffer
+	if code := dispatch([]string{"target", "issue-9", "m1-ci"}, &out, &errOut); code != 0 {
+		t.Fatalf("target m1-ci: exit %d: %s", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "issue-9 will run on M1") {
+		t.Errorf("output = %q", out.String())
+	}
+	if ctl, _ := q.ReadControl(ref); ctl.Target != "m1-ci" {
+		t.Errorf("target = %q, want m1-ci", ctl.Target)
+	}
+	out.Reset()
+	if code := dispatch([]string{"target", "issue-9", "local"}, &out, &errOut); code != 0 || !strings.Contains(out.String(), "M4 (this machine)") {
+		t.Errorf("target local: exit %d, out %q", code, out.String())
+	}
+	if code := dispatch([]string{"target", "issue-9", "auto"}, &out, &errOut); code != 0 {
+		t.Errorf("target auto: exit %d", code)
+	}
+	if ctl, _ := q.ReadControl(ref); ctl.Target != "" {
+		t.Errorf("target after auto = %q, want none", ctl.Target)
+	}
+}
+
+func TestTargetCommandRefusesAnUnknownTarget(t *testing.T) {
+	isolate(t)
+	withPool(t)
+	chdir(t, newRepo(t))
+	var errOut bytes.Buffer
+	if code := dispatch([]string{"target", "issue-9", "pi"}, &bytes.Buffer{}, &errOut); code != 2 {
+		t.Errorf("exit %d, want 2", code)
+	}
+	if !strings.Contains(errOut.String(), `unknown target "pi"`) {
+		t.Errorf("stderr = %q", errOut.String())
+	}
+}
+
+func TestWorkerPickOnly(t *testing.T) {
+	file := workersFile(t, twoWorkers)
+	cases := []struct {
+		name    string
+		answers map[string]string
+		only    string
+		code    int
+		want    string
+	}{
+		{"a free worker", map[string]string{"m1-ci": "held=0 cpus=10 load=0"}, "m1-ci", 0, "m1-ci"},
+		{"a busy worker is still chosen", map[string]string{"tower-ci": "held=2 cpus=14 load=9"}, "tower-ci", 0, "tower-ci"},
+		{"an unreachable worker", map[string]string{}, "m1-ci", exitWorkerUnavailable, ""},
+		{"a worker not in the file", map[string]string{}, "pi", exitWorkerUnavailable, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fakeProbes(t, tc.answers)
+			var out bytes.Buffer
+			code := dispatch([]string{"worker", "pick", "--only", tc.only, "--file", file}, &out, &bytes.Buffer{})
+			if code != tc.code {
+				t.Fatalf("exit %d, want %d", code, tc.code)
+			}
+			if tc.code == 0 {
+				if got := evalEnv(t, out.String())["WORKER_NAME"]; got != tc.want {
+					t.Errorf("WORKER_NAME = %q, want %q", got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// commitWithPool queues one commit in a repo with the given .pre-commit.json
+// and returns what its hook saw in COMMIT_QUEUE_TARGET and the run log.
+func commitWithPool(t *testing.T, config string) (string, string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("shell hook")
+	}
+	dir := isolate(t)
+	withPool(t)
+	commitIdentity(t)
+	repo := newRepo(t)
+	if config != "" {
+		writeFile(t, filepath.Join(repo, ".pre-commit.json"), config)
+	}
+	seen := filepath.Join(t.TempDir(), "seen")
+	writeFile(t, filepath.Join(repo, ".git", "hooks", "pre-commit"), "#!/bin/sh\nprintf '%s' \"${COMMIT_QUEUE_TARGET:-none}\" > '"+seen+"'\n")
+	writeFile(t, filepath.Join(repo, "c.txt"), "c\n")
+	git(t, repo, "add", "c.txt")
+	if code := runCommit("pool", repo, []string{"-m", "feat: add c"}, 0, runOptions{}); code != 0 {
+		t.Fatalf("runCommit = %d, want 0", code)
+	}
+	info, _ := resolveRepo(repo)
+	log := readFile(t, filepath.Join(dir, "runs", info.Key, "pool.log"))
+	return readFile(t, seen), log
+}
+
+func TestRunOfAnOptedInRepoGoesWhereTheQueueSendsIt(t *testing.T) {
+	target, log := commitWithPool(t, `{"commitQueue": {"targets": true}}`)
+	if target != "tower-ci" {
+		t.Errorf("hook saw COMMIT_QUEUE_TARGET=%q, want tower-ci (the first free worker)", target)
+	}
+	if !strings.Contains(log, "[commit-slot] pool handed slot-0 back; its checks run on Tower") {
+		t.Errorf("log lacks the remote hold line:\n%s", log)
+	}
+}
+
+func TestRunOfARepoThatHasNotOptedInChoosesForItself(t *testing.T) {
+	target, log := commitWithPool(t, "")
+	if target != "none" {
+		t.Errorf("hook saw COMMIT_QUEUE_TARGET=%q, want it unset", target)
+	}
+	if !strings.Contains(log, "holds slot-1") {
+		t.Errorf("log = %s, want one of this machine's slots", log)
+	}
+}

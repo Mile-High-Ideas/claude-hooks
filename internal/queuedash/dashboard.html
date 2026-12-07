@@ -642,6 +642,22 @@
       button.skip-e2e[data-undo='false'] {
         color: var(--warn, var(--accent));
       }
+      select.target {
+        font: inherit;
+        font-size: 12.5px;
+        color: var(--accent);
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 1px 4px;
+        cursor: pointer;
+      }
+      select.target[data-pinned='true'] {
+        border-color: var(--accent);
+      }
+      select.target:hover {
+        border-color: var(--accent);
+      }
       button.reports:hover,
       button.skip-e2e:hover {
         border-color: var(--accent);
@@ -1112,7 +1128,7 @@
       ${repoTag(run.repo)}
       ${label}
       <span class="mono muted">${esc(run.branch ?? '')}</span>
-      <span class="meta">${run.handedTo ? `on ${esc(run.handedTo)}, slot-${esc(run.slot)} handed back` : `slot-${esc(run.slot)}`} · in slot <strong>${dur(run.elapsedMs)}</strong>
+      <span class="meta">${run.handedTo ? (run.slot ? `on ${esc(run.handedTo)}, slot-${esc(run.slot)} handed back` : `on ${esc(run.handedTo)}`) : `slot-${esc(run.slot)}`} · in slot <strong>${dur(run.elapsedMs)}</strong>
         · waited ${dur(run.slotWaitMs)}</span>
       ${testModeBadge(run.testMode)}
       ${failing ? '<span class="badge bad">a step failed</span>' : ''}
@@ -1284,6 +1300,24 @@
           aria-label="${esc(label)} ${esc(run.name)}">${armed ? `Confirm ${label.toLowerCase()}` : label}</button>`;
       }
 
+      // Where a waiting run's checks run: Auto lets the queue pick the
+      // target with a free slot; a target pins the run there. Shown only
+      // with a workers file (state.targets lists its workers).
+      function targetPicker(run) {
+        const targets = latest?.targets ?? [];
+        if (!run.repoKey || targets.length < 3) return '';
+        const current = run.target ?? '';
+        const options = targets
+          .map(
+            (t) =>
+              `<option value="${esc(t.value)}"${t.value === current ? ' selected' : ''}>${esc(t.label)}</option>`,
+          )
+          .join('');
+        return `<select class="target" data-repo-key="${esc(run.repoKey)}" data-name="${esc(run.name)}"
+          data-pinned="${current !== ''}" title="Where this run's checks run: Auto takes whichever target has a free slot"
+          aria-label="Target for ${esc(run.name)}">${options}</select>`;
+      }
+
       function rerender() {
         if (!latest) return;
         renderRunning(latest);
@@ -1393,6 +1427,8 @@
           ? `${state.waiting.length} queued`
           : '';
         if (draggingId) return;
+        // A refresh would close a target menu someone has open.
+        if (document.activeElement?.matches?.('#waiting select.target')) return;
         if (state.waiting.length === 0) {
           $('waiting').innerHTML =
             '<div class="empty">No one is waiting.</div>';
@@ -1413,6 +1449,7 @@
       <button type="button" class="nudge" data-id="${esc(w.id)}" data-step="1"
         aria-label="Move ${esc(w.name)} down" ${i === last ? 'disabled' : ''}>↓</button>
       ${skipE2EButton(w, true)}
+      ${targetPicker(w)}
       ${stopButton(w, 'Cancel', 'Take this run out of the line')}
     </td></tr>`,
           )
@@ -1637,6 +1674,23 @@
         postAction('/api/runs/skip', { repoKey, name, step }, `Could not skip ${step}`).then(() => {
           const run = latest?.running.find((r) => r.repoKey === repoKey && r.name === name);
           if (run && !stopError) run.skipRequested = [...(run.skipRequested ?? []), step];
+          rerender();
+        });
+      });
+
+      document.addEventListener('change', (event) => {
+        const select = event.target.closest('select.target');
+        if (!select) return;
+        const { repoKey, name } = select.dataset;
+        const target = select.value;
+        select.disabled = true;
+        postAction('/api/runs/target', { repoKey, name, target }, `Could not change the target of ${name}`).then(() => {
+          select.blur();
+          if (!stopError && latest) {
+            for (const run of latest.waiting) {
+              if (run.repoKey === repoKey && run.name === name) run.target = target;
+            }
+          }
           rerender();
         });
       });
