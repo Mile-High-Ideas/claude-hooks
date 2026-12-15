@@ -21,3 +21,6 @@ func killProcessGroup(cmd *exec.Cmd) error {
 func terminateProcessGroup(cmd *exec.Cmd) error {
 	return killProcessGroup(cmd)
 }
+
+// continueProcessGroup does nothing: nothing is frozen on Windows.
+func continueProcessGroup(cmd *exec.Cmd) error { return nil }

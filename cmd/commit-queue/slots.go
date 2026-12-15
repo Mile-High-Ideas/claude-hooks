@@ -194,3 +194,29 @@ func skipSteps(name string, stepNames []string, out, errOut io.Writer) int {
 	say(out, "[commit-queue] %s will skip: %s\n", name, strings.Join(stepNames, ", "))
 	return 0
 }
+
+// pauseRun pauses (pause true) or resumes this repo's running run name. A
+// paused run keeps its slot; its checks are frozen, and steps not yet
+// started wait, until it is resumed.
+func pauseRun(name string, pause bool, out, errOut io.Writer) int {
+	q, _, repo, err := openQueue(".", 0)
+	if err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	ref := commitqueue.RunRef{Name: name, Repo: repo.CommonDir}
+	if !pause {
+		if err := q.Resume(ref); err != nil {
+			say(errOut, "%v\n", err)
+			return 1
+		}
+		say(out, "[commit-queue] resuming %s\n", name)
+		return 0
+	}
+	if err := q.Pause(ref); err != nil {
+		say(errOut, "%v\n", err)
+		return 1
+	}
+	say(out, "[commit-queue] pausing %s: its checks freeze within a few seconds and it keeps its slot; `commit-queue resume %s` lets it go on\n", name, name)
+	return 0
+}

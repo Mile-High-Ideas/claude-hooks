@@ -11,6 +11,8 @@
 //	commit-queue requeue <name> [position]
 //	commit-queue swap <running> <waiting>
 //	commit-queue skip <name> <step>...
+//	commit-queue pause <name>
+//	commit-queue resume <name>
 //	commit-queue status [--json]
 //	commit-queue wait [--all] [--poll <duration>]
 //	commit-queue dashboard [--port 4180] [--window 50] [--once]
@@ -49,6 +51,8 @@ const usage = `usage:
   commit-queue requeue <name> [pos]     abort a running commit and put it back in line (default #2)
   commit-queue swap <running> <waiting> give a running commit's slot to a waiting one
   commit-queue skip <name> <step>...    skip steps of a queued run ("Tests mobile", or a group: "Tests")
+  commit-queue pause <name>             freeze a running commit's checks; it keeps its slot
+  commit-queue resume <name>            let a paused commit go on where it stopped
   commit-queue status [--json]
   commit-queue wait [--all] [--poll <duration>]
   commit-queue dashboard [--host 127.0.0.1] [--port 4180] [--window 50] [--once]
@@ -124,6 +128,12 @@ func dispatch(args []string, out, errOut io.Writer) int {
 			return 2
 		}
 		return skipSteps(cmdArgs[0], cmdArgs[1:], out, errOut)
+	case "pause", "resume":
+		if len(cmdArgs) != 1 {
+			say(errOut, "%s", usage)
+			return 2
+		}
+		return pauseRun(cmdArgs[0], cmd == "pause", out, errOut)
 	case "stop":
 		if len(cmdArgs) != 1 {
 			say(errOut, "%s", usage)

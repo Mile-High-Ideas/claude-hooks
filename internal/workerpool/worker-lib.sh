@@ -17,7 +17,8 @@
 #                                        COMMIT_QUEUE_CONTROL), which the Mac's
 #                                        `commit-queue worker sync-control`
 #                                        keeps a copy of the run's in, so a
-#                                        skip asked mid-run reaches them
+#                                        skip or pause asked mid-run reaches
+#                                        them
 #   worker_slot_held <root> <n>          a live run holds slot <n>
 #   worker_cpus                          this machine's CPU count
 #   worker_apply_slot_limits <slots>     cap each tool's workers to one slot's

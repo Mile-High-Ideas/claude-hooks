@@ -628,7 +628,8 @@
         align-items: center;
       }
       button.reports,
-      button.skip-e2e {
+      button.skip-e2e,
+      button.pause-run {
         font: inherit;
         font-size: 12.5px;
         color: var(--accent);
@@ -641,6 +642,14 @@
       }
       button.skip-e2e[data-undo='false'] {
         color: var(--warn, var(--accent));
+      }
+      button.pause-run[data-resume='true'] {
+        color: var(--warn, var(--accent));
+        border-color: var(--warn, var(--accent));
+      }
+      button.pause-run:disabled {
+        opacity: 0.5;
+        cursor: default;
       }
       select.target {
         font: inherit;
@@ -659,7 +668,8 @@
         border-color: var(--accent);
       }
       button.reports:hover,
-      button.skip-e2e:hover {
+      button.skip-e2e:hover,
+      button.pause-run:hover {
         border-color: var(--accent);
       }
       button.reports:focus-visible {
@@ -1063,6 +1073,30 @@
           aria-label="${asked ? 'Run e2e in' : 'Skip e2e in'} ${esc(run.name)}">${asked ? 'Run e2e' : 'Skip e2e'}</button>`;
       }
 
+      // Pause freezes a running commit's checks where they are; it keeps
+      // its slot, so its CPU goes to the other runs. The checks read the
+      // run's control file as it changes: on this Mac always, on a worker
+      // only when the hook keeps a copy there (where.liveSkips), so a remote
+      // run without one gets no button.
+      function pauseButton(run) {
+        if (!run.repoKey) return '';
+        const paused = run.pausedAt > 0;
+        if (!paused && run.where?.location === 'remote' && !run.where.liveSkips) return '';
+        const title = paused
+          ? 'Let this commit\'s checks go on from where they were frozen'
+          : 'Freeze this commit\'s checks where they are. It keeps its slot and its CPU goes to the other runs; a test that fails after the pause is run again once.';
+        return `<button type="button" class="pause-run" data-repo-key="${esc(run.repoKey)}"
+          data-name="${esc(run.name)}" data-resume="${paused}" title="${esc(title)}"
+          aria-label="${paused ? 'Resume' : 'Pause'} ${esc(run.name)}">${paused ? 'Resume' : 'Pause'}</button>`;
+      }
+
+      // "paused 2m" on a paused run, counted from the pause.
+      function pausedBadge(run, nowMs) {
+        if (!(run.pausedAt > 0)) return '';
+        const since = new Date(run.pausedAt).toLocaleTimeString();
+        return ` <span class="badge warn paused" title="Paused since ${esc(since)}: its checks are frozen and it keeps its slot">paused ${dur(Math.max(0, nowMs - run.pausedAt))}</span>`;
+      }
+
       // A running or upcoming step's skip button, or a note once a skip of it
       // (or of a group it belongs to) has been asked.
       // What a step the run was asked to skip says. A check this machine runs
@@ -1147,11 +1181,13 @@
         · waited ${dur(run.slotWaitMs)}</span>
       ${testModeBadge(run.testMode)}
       ${failing ? '<span class="badge bad">a step failed</span>' : ''}
+      ${pausedBadge(run, state.generatedAt)}
       ${e2eSkippedBadge(run)}
       ${run.requeues ? `<span class="badge tag">requeued${run.requeues > 1 ? ` ×${run.requeues}` : ''}</span>` : ''}
       <span class="card-actions">
         ${reportsButton(run)}
         ${skipE2EButton(run, false)}
+        ${pauseButton(run)}
         ${actionButton(run, 'requeue', 'Back in line', 'Abort this commit and put it back in line at #2; it reruns when served')}
         ${stopButton(run, 'Stop', 'Abort this commit and free its slot')}
       </span>
@@ -1737,6 +1773,20 @@
             const others = (run.skipRequested ?? []).filter((step) => step !== E2E_STEP);
             run.skipRequested = undo ? others : [...others, E2E_STEP];
           }
+          rerender();
+        });
+      });
+
+      $('running').addEventListener('click', (event) => {
+        const button = event.target.closest('button.pause-run');
+        if (!button || button.disabled) return;
+        button.disabled = true;
+        const { repoKey, name } = button.dataset;
+        const resume = button.dataset.resume === 'true';
+        const body = { repoKey, name, ...(resume ? { resume: true } : {}) };
+        postAction('/api/runs/pause', body, `Could not ${resume ? 'resume' : 'pause'} ${name}`).then(() => {
+          const run = latest?.running.find((r) => r.repoKey === repoKey && r.name === name);
+          if (run && !stopError) run.pausedAt = resume ? 0 : Date.now();
           rerender();
         });
       });

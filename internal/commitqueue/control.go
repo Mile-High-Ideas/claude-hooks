@@ -23,7 +23,14 @@ type RunControl struct {
 	// Target is where the run's checks should run: TargetLocal or a
 	// remote worker's name. Empty leaves the choice to the hook.
 	Target string `json:"target,omitempty"`
+	// PausedAt, when above zero, is when someone paused the run (Unix
+	// milliseconds). Its pre-commit check freezes the processes of its
+	// running steps and starts no new step until the run is resumed.
+	PausedAt int64 `json:"pausedAt,omitempty"`
 }
+
+// Paused reports whether the run was asked to pause.
+func (c RunControl) Paused() bool { return c.PausedAt > 0 }
 
 // RunRef names a run: its name within a repository.
 type RunRef struct {
@@ -159,6 +166,35 @@ func (q *Queue) Skip(ref RunRef, steps ...string) error {
 			}
 		}
 	})
+}
+
+// Pause asks a running run to pause: its checks freeze where they are and
+// it keeps its slot, so the machine's CPUs go to the other runs and nothing
+// new starts in its place. Pausing a paused run keeps its first pause time.
+// A run still waiting in line has nothing to freeze; move it instead.
+func (q *Queue) Pause(ref RunRef) error {
+	target, err := q.stopTarget(ref.Name, ref.Repo)
+	if err != nil {
+		return err
+	}
+	if !target.Held {
+		return fmt.Errorf("%w: %s is waiting, not running; move it instead", ErrNotRunning, ref.Name)
+	}
+	at := q.now().UnixMilli()
+	return q.UpdateControl(ref, func(ctl *RunControl) {
+		if ctl.PausedAt == 0 {
+			ctl.PausedAt = at
+		}
+	})
+}
+
+// Resume lets a paused run go on from where it was frozen. Resuming a run
+// that is not paused changes nothing.
+func (q *Queue) Resume(ref RunRef) error {
+	if _, err := q.stopTarget(ref.Name, ref.Repo); err != nil {
+		return err
+	}
+	return q.UpdateControl(ref, func(ctl *RunControl) { ctl.PausedAt = 0 })
 }
 
 // ReadControlByKey reads the control of the run name in the repository with

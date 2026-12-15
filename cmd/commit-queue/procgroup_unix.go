@@ -21,8 +21,14 @@ func signalProcessGroup(cmd *exec.Cmd, sig syscall.Signal) error {
 	return syscall.Kill(-cmd.Process.Pid, sig)
 }
 
-// terminateGroup asks the group to stop.
-func terminateGroup(cmd *exec.Cmd) error { return signalProcessGroup(cmd, syscall.SIGTERM) }
+// terminateGroup asks the group to stop. A paused run's checks are frozen
+// (SIGSTOP), and act on SIGTERM only once continued, so they are continued
+// too.
+func terminateGroup(cmd *exec.Cmd) error {
+	err := signalProcessGroup(cmd, syscall.SIGTERM)
+	_ = signalProcessGroup(cmd, syscall.SIGCONT)
+	return err
+}
 
 // killGroup makes the group stop.
 func killGroup(cmd *exec.Cmd) error { return signalProcessGroup(cmd, syscall.SIGKILL) }

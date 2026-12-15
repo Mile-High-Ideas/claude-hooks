@@ -441,7 +441,10 @@ func runE2ESuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) (str
 	if timeout <= 0 {
 		timeout = defaultE2ETimeoutSeconds * time.Second
 	}
-	return runWithTimeout(e2eStepName(suite), suite.Dir, withEnv(suite.Env, extra), timeout, suite.Command, suite.Args...)
+	step := e2eStepName(suite)
+	return steps.runAgainIfPaused(step, func() (string, error) {
+		return runWithTimeout(step, suite.Dir, withEnv(suite.Env, extra), timeout, suite.Command, suite.Args...)
+	})
 }
 
 // withEnv returns a copy of env with extra added over it.
@@ -487,6 +490,8 @@ func runWithTimeout(step, dir string, env map[string]string, timeout time.Durati
 	}
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	finished := make(chan struct{})
+	defer close(finished)
 
 	select {
 	case err := <-done:
@@ -494,7 +499,7 @@ func runWithTimeout(step, dir string, env map[string]string, timeout time.Durati
 			return stripANSI(output.String()), errStepSkipped
 		}
 		return stripANSI(output.String()), err
-	case <-time.After(timeout):
+	case <-pauseAwareTimeout(finished, timeout):
 		killErr := killProcessGroup(cmd)
 		waitErr := <-done
 		return stripANSI(output.String()), fmt.Errorf("timed out after %s (%w)", timeout, errors.Join(killErr, waitErr))
@@ -517,6 +522,7 @@ func waitForE2ELockUnlessSkipped(w io.Writer, paths []string, deadline time.Time
 	if err := os.MkdirAll(filepath.Dir(paths[0]), 0o755); err != nil {
 		return nil, 0, fmt.Errorf("create e2e lock dir: %w", err)
 	}
+	pausedAtStart := steps.pausedTime()
 	announced := false
 	for {
 		for index, path := range paths {
@@ -527,7 +533,7 @@ func waitForE2ELockUnlessSkipped(w io.Writer, paths []string, deadline time.Time
 		if step != "" && steps.skipRequested(step) {
 			return nil, 0, errStepSkipped
 		}
-		if time.Now().After(deadline) {
+		if time.Now().After(deadline.Add(steps.pausedTime() - pausedAtStart)) {
 			return nil, 0, fmt.Errorf("other end-to-end runs held %s past this check's lock wait", strings.Join(paths, ", "))
 		}
 		if !announced && !compactMode() {
