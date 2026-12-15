@@ -1,0 +1,1 @@
+feat(commit-queue): pause and resume a running commit from the CLI (commit-queue pause/resume) and the dashboard; pre-commit freezes the run's checks, holds back new steps, leaves paused time out of e2e timeouts and reruns a test suite a pause froze once if it fails

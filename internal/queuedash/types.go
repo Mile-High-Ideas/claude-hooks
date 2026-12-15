@@ -147,6 +147,9 @@ type Run struct {
 	// Target is the target someone pinned this unfinished run to: "local"
 	// or a worker's name; empty for automatic.
 	Target string `json:"target,omitempty"`
+	// PausedAt is when someone paused this unfinished run (Unix ms; 0 when
+	// it is not paused): commit-queue pause, or the dashboard.
+	PausedAt int64 `json:"pausedAt,omitempty"`
 	// SkippedOnRequest lists the steps the run's log says were skipped
 	// because someone asked (commit-queue skip, --skip-e2e, the dashboard).
 	// Unlike SkipRequested it outlives the run, in the history.

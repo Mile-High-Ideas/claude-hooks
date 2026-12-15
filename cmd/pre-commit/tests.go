@@ -31,18 +31,21 @@ var runCapturedTestCommand = runStepCapturedWithEnv
 
 // runStepCapturedWithEnv runs a command with extra env as step, in its own
 // tracked process group, so a skip or a stop can end it and its workers.
+// A run a pause froze that then fails is run again once (runAgainIfPaused).
 func runStepCapturedWithEnv(step string, env map[string]string, name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
-	if errors.Is(cmd.Err, exec.ErrDot) {
-		cmd.Err = nil
-	}
-	if len(env) > 0 {
-		cmd.Env = os.Environ()
-		for key, value := range env {
-			cmd.Env = append(cmd.Env, key+"="+value)
+	return steps.runAgainIfPaused(step, func() (string, error) {
+		cmd := exec.Command(name, args...)
+		if errors.Is(cmd.Err, exec.ErrDot) {
+			cmd.Err = nil
 		}
-	}
-	return steps.runCaptured(step, cmd)
+		if len(env) > 0 {
+			cmd.Env = os.Environ()
+			for key, value := range env {
+				cmd.Env = append(cmd.Env, key+"="+value)
+			}
+		}
+		return steps.runCaptured(step, cmd)
+	})
 }
 
 // appTestResult is the outcome of one app's test suite in compact mode.

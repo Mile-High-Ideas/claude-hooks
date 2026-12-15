@@ -42,6 +42,9 @@ type stepControl struct {
 	skip    []string
 	running map[string][]*exec.Cmd
 	skipped map[string]bool
+
+	// pause is the state of a pause asked through the control file.
+	pause pauseState
 }
 
 func newStepControl(path string, fixed []string) *stepControl {
@@ -53,6 +56,7 @@ func newStepControl(path string, fixed []string) *stepControl {
 		e2eGrace: e2eSkipGrace,
 		running:  map[string][]*exec.Cmd{},
 		skipped:  map[string]bool{},
+		pause:    newPauseState(),
 	}
 }
 
@@ -78,18 +82,14 @@ func (c *stepControl) skipList() []string {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if time.Since(c.readAt) >= c.refresh {
-		if ctl, err := commitqueue.ReadControlFile(c.path); err == nil {
-			c.skip = ctl.Skip
-		}
-		c.readAt = time.Now()
-	}
+	c.refreshLocked()
 	return append(slices.Clone(c.fixed), c.skip...)
 }
 
 // beginStep announces step on w, or when it was asked to be skipped,
 // prints it as skipped and returns false so the caller does no work.
 func beginStep(w io.Writer, step string) bool {
+	steps.waitWhilePaused()
 	printStartTo(w, step)
 	if !steps.skipRequested(step) {
 		return true
@@ -204,6 +204,7 @@ func (c *stepControl) endGroups(cmds []*exec.Cmd, grace time.Duration) {
 	}
 	for _, cmd := range cmds {
 		_ = terminateProcessGroup(cmd)
+		_ = continueProcessGroup(cmd)
 	}
 	go func() {
 		time.Sleep(grace)
@@ -238,24 +239,32 @@ func (c *stepControl) watch(done <-chan struct{}) {
 	for {
 		select {
 		case <-done:
+			c.resumeAll()
 			return
 		case <-ticker.C:
+			c.applyPause()
 			c.endSkippedSteps()
 		}
 	}
 }
 
-// stopTrackedGroupsOnSignal makes SIGINT and SIGTERM end every tracked
-// process group before this process exits with the conventional code.
+// stopTrackedGroupsOnSignal makes SIGINT, SIGTERM and SIGHUP (a remote
+// run whose ssh link dropped) end every tracked process group before this
+// process exits with the conventional code. A pause in effect is lifted
+// first, so frozen checks can act on the signals they are sent.
 func stopTrackedGroupsOnSignal() {
 	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
 		sig := <-sigs
+		steps.resumeAll()
 		steps.killAll()
 		code := 130
-		if sig == syscall.SIGTERM {
+		switch sig {
+		case syscall.SIGTERM:
 			code = 143
+		case syscall.SIGHUP:
+			code = 129
 		}
 		os.Exit(code)
 	}()

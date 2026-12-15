@@ -61,6 +61,8 @@ commit-queue requeue issue-12         # abort a running commit and put it back a
 commit-queue requeue issue-12 1       # ... or at any position; it reruns when served
 commit-queue swap issue-12 hotfix-3   # hotfix-3 takes issue-12's slot; issue-12 goes to #2
 commit-queue skip issue-12 "Tests mobile" "End-to-end tests"
+commit-queue pause issue-12           # freeze a running commit's checks; it keeps its slot
+commit-queue resume issue-12          # let it go on from where it stopped
 ```
 
 - **Reorder.** A waiter's place comes from its ticket's `queuedAt`, which
@@ -103,6 +105,27 @@ commit-queue skip issue-12 "Tests mobile" "End-to-end tests"
   checks' control file current (`liveSkips` below). Without that, the remote
   checks have only the skip list the commit started with, so the toggle and
   the step skip buttons are offered only for the checks on this machine.
+
+- **Pause and resume.** Pause is for a machine that is too busy: it freezes a
+  running commit's checks where they are, so their CPU goes to the other runs,
+  and it keeps its slot, so nothing new starts in its place and adds the load
+  back. Within a second or two pre-commit sends SIGSTOP to every process under
+  it (test runners, their workers, servers an e2e suite started), parents
+  first, and again each second for any that start later, and a step that has
+  not started waits. The log says
+  `⏸ paused on request (commit-queue pause): N process(es) frozen`. Resume
+  sends SIGCONT and logs `▶ resumed after <time> paused`. Paused time is left
+  out of the e2e suite timeout and the e2e lock wait. A test runner's own
+  timeouts count wall-clock time, so a test in flight when the run was paused
+  usually fails once it resumes: a test or e2e suite that a pause froze and
+  that then fails is run again once, and only that second run counts. Only a
+  running commit can be paused (a waiting one has nothing to freeze; move it
+  instead), and an agent's shell may pause and resume, since neither skips a
+  check. Stop, requeue and skip still work on a paused run: what they signal
+  is continued first, so it can act on SIGTERM. On a worker this needs the
+  same control-file copy as a mid-run skip (`liveSkips`); without it the
+  dashboard offers no Pause for that run. On Windows nothing is frozen, and a
+  pause only holds back steps that have not started.
 
 These requests travel in `<state>/control/<repo>/<name>.json`. The runner
 passes its path to the hooks as `COMMIT_QUEUE_CONTROL`, and removes it when
@@ -345,7 +368,7 @@ One page that refreshes every two seconds:
 
 - **Running:** each commit step by step against typical times, with a timeline. Slots taken with `acquire` show too, though they have no log.
 - **Waiting:** the line in serving order, with position, repo and wait time. With a workers file, a target menu on each waiting run picks where its checks run (see "Targets and scheduling"). Drag rows, or use ↑ ↓, to reorder; drop one on a running commit to swap them; Cancel takes a run out of the line.
-- **Running cards:** Stop and Back in line (each asks for a second click), and a skip button on each running or upcoming step.
+- **Running cards:** Stop and Back in line (each asks for a second click), Pause / Resume (with a **paused** badge counting the time), and a skip button on each running or upcoming step.
 - **Recently finished:** results, time in slot, and whether the app test suites ran in parallel or one after another (`testConfig.parallel`).
 - **Reports:** every run whose pre-commit announced a report folder (`Reports will be written to: …`) gets a Reports button, on its running card and its row under Recently finished. It opens the run's `analysis-reports/<branch>_<stamp>/` folder grouped by check, checks that wrote `findings.txt` first: text shown inline (the last 1 MB of a long one, terminal colors stripped), screenshots and videos previewed, HTML reports in a sandboxed frame. Expanding a finished run lists the checks that wrote findings. Each step in a run's step list and timeline has its own report button once its report is written (red when it wrote findings), which opens the viewer on that step's report. While a run is still going the open viewer reloads its file list every few seconds, and a folder that is not there yet reads "Reports are still on their way from <runner>" (a remote run, whose reports its runner copies back) instead of "no longer exists", which is kept for finished runs. The folder is read where the run left it, so a removed worktree takes its reports with it.
 - **Bottlenecks:** p50/p95 per step over the last N runs, and slot time split by test mode.
@@ -469,4 +492,5 @@ them:
    before the commit started, before the first copy arrives.
 
 Nothing here names a repository, a worker or a step: any step a skip names
-works, as it does on this machine.
+works, as it does on this machine. A pause travels the same way: the
+control file's `pausedAt`, copied to the worker, freezes the checks there.

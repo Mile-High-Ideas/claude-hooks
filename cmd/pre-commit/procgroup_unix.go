@@ -28,3 +28,12 @@ func terminateProcessGroup(cmd *exec.Cmd) error {
 	}
 	return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
 }
+
+// continueProcessGroup lets cmd's group go on if a pause froze it, so a
+// SIGTERM sent to it is handled now rather than at the resume.
+func continueProcessGroup(cmd *exec.Cmd) error {
+	if cmd.Process == nil {
+		return nil
+	}
+	return syscall.Kill(-cmd.Process.Pid, syscall.SIGCONT)
+}
