@@ -373,8 +373,13 @@ type ConvexConfig struct {
 	// CONVEX_DEPLOYMENT (process env, or .env.local / .env under Path) names a
 	// production deployment. Nil means true: the guard is on unless a project
 	// explicitly sets it to false.
-	RefuseProductionDeployment *bool  `json:"refuseProductionDeployment,omitempty"`
-	PackageManager             string `json:"-"` // Inherited from global config
+	RefuseProductionDeployment *bool `json:"refuseProductionDeployment,omitempty"`
+	// StageGenerated lists folders or files, relative to the repository root,
+	// that codegen rewrites (convex/_generated). They are staged as soon as
+	// validation passes, so the commit carries them and end-to-end passes are
+	// recorded for the committed content. Empty (the default) stages nothing.
+	StageGenerated []string `json:"stageGenerated,omitempty"`
+	PackageManager string   `json:"-"` // Inherited from global config
 }
 
 // BuildConfig configures build checks
@@ -738,6 +743,9 @@ func loadConfig() (*Config, error) {
 		return nil, err
 	}
 	if err := validateSuiteStartAfter(config.E2E.Suites); err != nil {
+		return nil, err
+	}
+	if err := validateStageGenerated(config.Convex.StageGenerated); err != nil {
 		return nil, err
 	}
 	if config.Features.Oracles {
