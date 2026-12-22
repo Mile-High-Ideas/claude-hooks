@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"os/exec"
 	"path/filepath"
 )
 
@@ -70,7 +71,8 @@ func fixStagedLintFiles(linter, appPath string, stagedFiles []string) (lintFixRe
 }
 
 // runLinterFix runs the linter with --fix on files, in batches. The output is
-// discarded: the whole-app pass that follows reports whatever is left.
+// discarded: the whole-app pass that follows reports whatever is left. No skip
+// ends it, because it rewrites staged files.
 func runLinterFix(linter, appPath string, files []string) error {
 	for start := 0; start < len(files); start += lintFixBatchSize {
 		end := min(start+lintFixBatchSize, len(files))
@@ -82,7 +84,7 @@ func runLinterFix(linter, appPath string, files []string) error {
 			}
 			args = append(args, rel)
 		}
-		if _, err := runLinter(linter, appPath, args...); err != nil {
+		if _, err := runLinter((*exec.Cmd).Run, linter, appPath, args...); err != nil {
 			return err
 		}
 	}

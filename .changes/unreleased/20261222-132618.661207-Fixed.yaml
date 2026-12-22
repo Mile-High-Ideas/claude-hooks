@@ -1,0 +1,3 @@
+kind: Fixed
+body: '`commit-queue run` refuses a message file (`-F`) that is missing or empty before it queues the run, not after its checks'
+time: 2026-12-22T13:26:18.661207-07:00

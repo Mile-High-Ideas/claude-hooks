@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -217,7 +218,10 @@ func runFilteredTypecheckBuffered(appName, appPath, filter, packageManager strin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	_ = cmd.Run() // Ignore exit code, we'll determine success from filtered errors
+	// The exit code is ignored: success is decided from the filtered errors.
+	if err := steps.run("Typecheck "+appName, cmd); errors.Is(err, errStepSkipped) {
+		return "", err
+	}
 
 	// Combine stdout and stderr (tsc writes errors to stdout)
 	tscOutput := stdout.String() + stderr.String()

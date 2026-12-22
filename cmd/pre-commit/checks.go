@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -150,7 +151,10 @@ func runLintTo(w io.Writer, apps map[string]AppConfig, appFiles map[string][]str
 				fmt.Fprintf(&output, "🔍 Running full lint for %s...\n", j.name)
 				lintOutput, lintErr := runFilteredLintBuffered(j.name, j.config.Path, j.files, lintFilter)
 				output.WriteString(lintOutput)
-				if lintErr != nil {
+				if errors.Is(lintErr, errStepSkipped) {
+					printStatus(appCheck, true, "skipped")
+					printSkippedOnRequest(os.Stdout, appCheck)
+				} else if lintErr != nil {
 					fmt.Fprintf(&output, "   ❌ %s lint failed\n", j.name)
 					errs = extractErrorCount(lintErr)
 					err = lintErr
@@ -269,7 +273,10 @@ func runTypecheckTo(w io.Writer, apps map[string]AppConfig, appFiles map[string]
 				fmt.Fprintf(&output, "🔍 Running full typecheck for %s...\n", j.name)
 				tcOutput, tcErr := runFilteredTypecheckBuffered(j.name, j.config.Path, j.config.Filter, packageManager, effectiveFilter, j.config.NodeMemoryMB)
 				output.WriteString(tcOutput)
-				if tcErr != nil {
+				if errors.Is(tcErr, errStepSkipped) {
+					printStatus(appCheck, true, "skipped")
+					printSkippedOnRequest(os.Stdout, appCheck)
+				} else if tcErr != nil {
 					fmt.Fprintf(&output, "   ❌ %s typecheck failed\n", j.name)
 					errs = extractErrorCount(tcErr)
 					err = tcErr
@@ -286,9 +293,12 @@ func runTypecheckTo(w io.Writer, apps map[string]AppConfig, appFiles map[string]
 					printStatus(appCheck, true, "no files")
 				} else {
 					fmt.Fprintf(&output, "🔍 Running incremental typecheck for %s (%d files)...\n", j.name, len(lintFiles))
-					tcOutput, tcErr := runIncrementalTypecheckBuffered(j.config.Path, lintFiles, effectiveFilter)
+					tcOutput, tcErr := runIncrementalTypecheckBuffered(appCheck, j.config.Path, lintFiles, effectiveFilter)
 					output.WriteString(tcOutput)
-					if tcErr != nil {
+					if errors.Is(tcErr, errStepSkipped) {
+						printStatus(appCheck, true, "skipped")
+						printSkippedOnRequest(os.Stdout, appCheck)
+					} else if tcErr != nil {
 						fmt.Fprintf(&output, "   ❌ %s incremental typecheck failed\n", j.name)
 						errs = extractErrorCount(tcErr)
 						err = tcErr

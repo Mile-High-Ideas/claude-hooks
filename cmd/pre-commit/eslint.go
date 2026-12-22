@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -97,18 +98,19 @@ func writeLintReport(appName, linterName, rawOutput string, allErrors, realError
 	return writeDualReport(baseDir, "lint", appName, findings, sb.String())
 }
 
-// runLinter runs linter ("oxlint" or "eslint") in appPath with args.
-func runLinter(linter, appPath string, args ...string) (string, error) {
+// runLinter runs linter ("oxlint" or "eslint") in appPath with args, starting
+// it with run: cmd.Run, or stepControl.run for a pass a skip may end.
+func runLinter(run func(*exec.Cmd) error, linter, appPath string, args ...string) (string, error) {
 	if linter == "oxlint" {
-		return runOxlint(appPath, args...)
+		return runOxlint(run, appPath, args...)
 	}
-	return runEslint(appPath, args...)
+	return runEslint(run, appPath, args...)
 }
 
 // runEslint runs the project's installed ESLint with args (see resolveNodeBin).
 // It never reaches for a global or npx-fetched copy; if eslint isn't installed
 // it returns an error so the commit fails loudly rather than passing unlinted.
-func runEslint(appPath string, args ...string) (string, error) {
+func runEslint(run func(*exec.Cmd) error, appPath string, args ...string) (string, error) {
 	bin, ok := resolveNodeBin(appPath, "eslint")
 	if !ok {
 		return "", fmt.Errorf("eslint is not installed for %s — run your install and retry", appPath)
@@ -119,7 +121,10 @@ func runEslint(appPath string, args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	_ = cmd.Run() // Ignore exit code, we'll determine success from filtered errors
+	// The exit code is ignored: success is decided from the filtered errors.
+	if err := run(cmd); errors.Is(err, errStepSkipped) {
+		return "", err
+	}
 
 	return stdout.String(), nil
 }
@@ -129,7 +134,7 @@ func runEslint(appPath string, args ...string) (string, error) {
 // installed it returns an error so the commit fails loudly — a missing linter
 // must never pass as a clean lint. Combined stdout+stderr is returned for
 // parsing.
-func runOxlint(appPath string, args ...string) (string, error) {
+func runOxlint(run func(*exec.Cmd) error, appPath string, args ...string) (string, error) {
 	bin, ok := resolveNodeBin(appPath, "oxlint")
 	if !ok {
 		return "", fmt.Errorf("oxlint is not installed for %s — run your install (e.g. bun install) and retry", appPath)
@@ -140,7 +145,10 @@ func runOxlint(appPath string, args ...string) (string, error) {
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	_ = cmd.Run() // Ignore exit code, oxlint returns non-zero when errors found
+	// The exit code is ignored: oxlint returns non-zero when it finds errors.
+	if err := run(cmd); errors.Is(err, errStepSkipped) {
+		return "", err
+	}
 
 	return out.String(), nil
 }
@@ -372,7 +380,10 @@ func runConvexEslint(pkgPath string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	_ = cmd.Run() // Ignore exit code, we parse output for findings
+	// The exit code is ignored: the output is parsed for findings.
+	if err := steps.run("Lint", cmd); errors.Is(err, errStepSkipped) {
+		return "", err
+	}
 
 	return stdout.String(), nil
 }
@@ -392,8 +403,11 @@ func runConvexEslintBuffered(lf LintFilter) (string, error) {
 	fmt.Fprintf(&output, "   → Running ESLint for %s...\n", pkgPath)
 
 	lintOutput, err := runConvexEslint(pkgPath)
+	if errors.Is(err, errStepSkipped) {
+		return "", nil
+	}
 	if err != nil {
-		// runConvexEslint only errors when eslint isn't installed (it ignores
+		// Otherwise runConvexEslint only errors when eslint isn't installed (it ignores
 		// eslint's own exit code). A convex eslint config exists, so that's a
 		// setup error that must fail the commit — never a silent skip.
 		fmt.Fprintf(&output, "   ❌ %v\n", err)
@@ -485,7 +499,8 @@ func runFilteredLintBuffered(appName, appPath string, stagedFiles []string, lf L
 		writeLintFixSummary(&output, fix)
 	}
 
-	lintOutput, err := runLinter(linter, appPath, ".")
+	run := func(cmd *exec.Cmd) error { return steps.run("Lint "+appName, cmd) }
+	lintOutput, err := runLinter(run, linter, appPath, ".")
 	if err != nil {
 		return "", err
 	}

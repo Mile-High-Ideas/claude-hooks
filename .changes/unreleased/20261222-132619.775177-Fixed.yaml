@@ -1,0 +1,3 @@
+kind: Fixed
+body: A run keeps its own copy of its message file, so one that is deleted while the checks run no longer fails the commit
+time: 2026-12-22T13:26:19.775177-07:00
