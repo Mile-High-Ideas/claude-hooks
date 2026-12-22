@@ -88,9 +88,10 @@ func runCommandCapturedWithEnv(env map[string]string, name string, args ...strin
 	return stripANSI(stdout.String() + stderr.String()), err
 }
 
-// runCommandCapturedInDir executes a command in a specific directory,
-// capturing stdout and stderr into a combined string instead of piping to terminal.
-func runCommandCapturedInDir(dir, name string, args ...string) (string, error) {
+// runCheckCommand executes a command of the check step in a specific directory,
+// capturing stdout and stderr into a combined string instead of piping to
+// terminal. A skip of step ends it (stepControl.run).
+func runCheckCommand(step, dir, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	if errors.Is(cmd.Err, exec.ErrDot) {
@@ -99,7 +100,7 @@ func runCommandCapturedInDir(dir, name string, args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err := steps.run(step, cmd)
 	return stripANSI(stdout.String() + stderr.String()), err
 }
 

@@ -74,7 +74,7 @@ func checkNativeBuild(stagedFiles []string, config NativeBuildConfig) error {
 
 			// Always capture so we can persist the build output to a report,
 			// even in verbose mode where it also streams to the terminal.
-			output, err := runCommandCapturedInDir(dir, app.Command, app.Args...)
+			output, err := runCheckCommand("Native build", dir, app.Command, app.Args...)
 			if !compactMode() {
 				fmt.Print(output)
 			}

@@ -71,7 +71,15 @@ func runCommit(name, worktree string, gitArgs []string, slotsFlag int, opts runO
 	}
 	defer func() { _ = logFile.Close() }()
 
-	code := queueAndCommit(q, cfg, repo, name, abs, gitArgs, opts, logFile)
+	code := 1
+	args, message, err := keepMessageFiles(gitArgs, abs, filepath.Join(dir, name+".msg"))
+	if err != nil {
+		say(logFile, "[run-commit] not queued: %v\n", err)
+		fmt.Fprintf(os.Stderr, "commit-queue: %s was not queued: %v\n", name, err)
+	} else {
+		code = queueAndCommit(q, cfg, repo, name, abs, args, opts, logFile)
+		message.remove()
+	}
 	if err := writeExit(exitPath, code); err != nil {
 		say(logFile, "[run-commit] could not write exit code: %v\n", err)
 	}

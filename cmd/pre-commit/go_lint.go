@@ -43,7 +43,7 @@ func checkGoLint(stagedFiles []string, config GoLintConfig) error {
 		}
 
 		name, args := goLintCommand(tool)
-		out, err := runCommandCapturedInDir(dir, name, args...)
+		out, err := runCheckCommand("Go linting", dir, name, args...)
 		if !compactMode() && out != "" {
 			fmt.Print(out)
 		}

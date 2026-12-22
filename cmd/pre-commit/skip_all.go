@@ -8,9 +8,9 @@ import (
 
 // skipAllRequested reports whether someone asked to let this commit through
 // without its remaining checks (commit-queue skip --all, or the dashboard).
-// Steps not started never start. Test and end-to-end suites that are running
-// are ended, as a skip of each would; any other running check, such as a
-// formatter, finishes, so nothing it writes or stages is left half done.
+// Steps not started never start. Every running check that only reads is ended,
+// as a skip of each would; one that writes files, such as a formatter, finishes,
+// so nothing it writes or stages is left half done.
 func (c *stepControl) skipAllRequested() bool {
 	if c.path == "" {
 		return false

@@ -110,7 +110,7 @@ func runGoTests(cfg GoTestsConfig, projectRoot string, stagedFiles []string) err
 		if !compactMode() {
 			fmt.Printf("   go test %s in %s ...\n", tgt.pattern, tgt.dir)
 		}
-		out, err := runCommandCapturedInDir(tgt.dir, "go", "test", tgt.pattern)
+		out, err := runCheckCommand("Go tests", tgt.dir, "go", "test", tgt.pattern)
 		if !compactMode() && out != "" {
 			fmt.Print(out)
 		}

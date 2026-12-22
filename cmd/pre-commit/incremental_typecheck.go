@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,6 +16,8 @@ type IncrementalTypecheck struct {
 	projectPath     string
 	files           []string
 	typecheckFilter TypecheckFilter
+	// step is the check step the buffered run belongs to, for a skip of it.
+	step string
 }
 
 // NewIncrementalTypecheck creates a new incremental typecheck instance
@@ -278,7 +281,10 @@ func (it *IncrementalTypecheck) RunBuffered() (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	_ = cmd.Run() // Ignore exit code, we'll determine success from filtered errors
+	// The exit code is ignored: success is decided from the filtered errors.
+	if err := steps.run(it.step, cmd); errors.Is(err, errStepSkipped) {
+		return "", err
+	}
 
 	// Combine output
 	tscOutput := stdout.String() + stderr.String()
@@ -300,7 +306,8 @@ func (it *IncrementalTypecheck) RunBuffered() (string, error) {
 }
 
 // runIncrementalTypecheckBuffered is a convenience function for running incremental typecheck with buffered output
-func runIncrementalTypecheckBuffered(projectPath string, files []string, tf TypecheckFilter) (string, error) {
+func runIncrementalTypecheckBuffered(step, projectPath string, files []string, tf TypecheckFilter) (string, error) {
 	checker := NewIncrementalTypecheck(projectPath, files, tf)
+	checker.step = step
 	return checker.RunBuffered()
 }

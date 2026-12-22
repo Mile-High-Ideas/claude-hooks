@@ -41,7 +41,7 @@ func runFrontendStructureBinary() error {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	runErr := cmd.Run()
+	runErr := steps.run("Frontend structure", cmd)
 	output := stripANSI(stdout.String() + stderr.String())
 
 	if !compactMode() && output != "" {

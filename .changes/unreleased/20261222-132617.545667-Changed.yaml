@@ -1,0 +1,3 @@
+kind: Changed
+body: Skipping a step, or all checks, also ends lint, typecheck, builds and every other running check that only reads, instead of waiting for it; only checks that write files of the repository, such as a formatter, finish
+time: 2026-12-22T13:26:17.545667-07:00

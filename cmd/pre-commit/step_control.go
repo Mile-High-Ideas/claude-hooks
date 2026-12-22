@@ -47,6 +47,8 @@ type stepControl struct {
 	skippedByAll bool
 	running      map[string][]*exec.Cmd
 	skipped      map[string]bool
+	// abandoned holds the checks a skip ended while they ran (runEndableStep).
+	abandoned map[string]bool
 	// stopping is true once this run is being stopped: nothing starts then.
 	stopping bool
 	// ending counts the skipped steps whose processes are still being ended.
@@ -58,14 +60,15 @@ type stepControl struct {
 
 func newStepControl(path string, fixed []string) *stepControl {
 	return &stepControl{
-		path:     path,
-		fixed:    fixed,
-		refresh:  time.Second,
-		grace:    3 * time.Second,
-		e2eGrace: e2eSkipGrace,
-		running:  map[string][]*exec.Cmd{},
-		skipped:  map[string]bool{},
-		pause:    newPauseState(),
+		path:      path,
+		fixed:     fixed,
+		refresh:   time.Second,
+		grace:     3 * time.Second,
+		e2eGrace:  e2eSkipGrace,
+		running:   map[string][]*exec.Cmd{},
+		skipped:   map[string]bool{},
+		abandoned: map[string]bool{},
+		pause:     newPauseState(),
 	}
 }
 
@@ -159,6 +162,10 @@ func (c *stepControl) start(step string, cmd *exec.Cmd) (func(), error) {
 	if c.stopping {
 		c.mu.Unlock()
 		return nil, errRunStopping
+	}
+	if c.abandoned[step] {
+		c.mu.Unlock()
+		return nil, errStepAbandoned
 	}
 	err := cmd.Start()
 	c.mu.Unlock()

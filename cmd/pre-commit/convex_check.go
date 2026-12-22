@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os/exec"
@@ -80,10 +81,12 @@ func oxlintCommitViolations(projectRoot string, files []string, want map[string]
 	args := append([]string{"--format=json"}, files...)
 	cmd := exec.Command(oxlintBin, args...)
 	cmd.Dir = projectRoot
-	out, _ := cmd.Output() // non-zero exit when findings exist; parse stdout regardless
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	_ = steps.run("Convex check", cmd) // non-zero exit when findings exist; parse stdout regardless
 
 	var res oxlintResult
-	if json.Unmarshal(out, &res) != nil {
+	if json.Unmarshal(out.Bytes(), &res) != nil {
 		return nil // oxlint not available / parse failure → don't wedge the commit
 	}
 	return formatCommitViolations(res, want)

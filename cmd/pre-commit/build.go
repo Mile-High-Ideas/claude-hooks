@@ -22,7 +22,7 @@ func checkBuild(config BuildConfig, apps map[string]AppConfig) error {
 		if !compactMode() {
 			fmt.Printf("Building %s...\n", appName)
 		}
-		out, err := runCommandCapturedInDir(appConfig.Path, "pnpm", "build")
+		out, err := runCheckCommand("Build check", appConfig.Path, "pnpm", "build")
 		if !compactMode() && out != "" {
 			fmt.Print(out)
 		}

@@ -139,7 +139,7 @@ func runBundleScript(appPath, packageManager, script string) (string, error) {
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
 
-	if err := cmd.Run(); err != nil {
+	if err := steps.run("Bundle check", cmd); err != nil {
 		return buf.String(), err
 	}
 	return buf.String(), nil

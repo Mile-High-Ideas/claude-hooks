@@ -174,6 +174,11 @@ func formatCheckDuration(d time.Duration) string {
 	return d.Truncate(time.Second).String()
 }
 
+// stepTiming is when a step ended (now) and how long it took: "HH:MM:SS, Ns".
+func stepTiming(start time.Time) string {
+	return fmt.Sprintf("%s, %s", time.Now().Format("15:04:05"), formatCheckDuration(time.Since(start)))
+}
+
 // foldTimingIntoDetail prefixes "HH:MM:SS, Ns" onto detail when a printStart
 // was recorded for name. Timing comes first so the eye lands on it; the
 // caller's existing detail (e.g. "12 apps") trails. Returns detail unchanged
@@ -184,7 +189,7 @@ func foldTimingIntoDetail(name, detail string) string {
 	if !ok {
 		return detail
 	}
-	timing := fmt.Sprintf("%s, %s", time.Now().Format("15:04:05"), formatCheckDuration(time.Since(start)))
+	timing := stepTiming(start)
 	if detail == "" {
 		return timing
 	}
@@ -206,6 +211,9 @@ func printStatus(name string, passed bool, detail string) {
 // split lint/typecheck runners which buffer their output so phase sections
 // print in a deterministic order even though they ran concurrently.
 func printStatusTo(w io.Writer, name string, passed bool, detail string) {
+	if steps.isAbandoned(name) {
+		return
+	}
 	if !compactMode() {
 		// Still drain the recorded start so the map stays clean across runs
 		// of the same process (e.g. tests that exercise multiple checks).
@@ -236,6 +244,9 @@ func printWarningStatus(name string, detail string) {
 }
 
 func printWarningStatusTo(w io.Writer, name string, detail string) {
+	if steps.isAbandoned(name) {
+		return
+	}
 	if !compactMode() {
 		consumeStart(name)
 		return
@@ -586,7 +597,7 @@ func run() error {
 			if configKey == "e2e" {
 				waitForE2EStart(os.Stdout, signals, e2eStartAfter(config))
 			}
-			collectResult(configKey, runStep(os.Stdout, displayName, fn))
+			collectResult(configKey, runCheck(os.Stdout, displayName, configKey, fn))
 		}()
 	}
 

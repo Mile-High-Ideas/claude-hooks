@@ -33,7 +33,9 @@ commit-queue release verify-12
 `run <name> <worktree> <git commit args...>` writes
 `<state>/runs/<repo>/<name>.log` (everything) and then `<name>.exit` (git's
 exit code). The exit file is written last, through a rename, so its presence
-means the log is complete. Names may contain letters, digits, `.`, `_` and
+means the log is complete. A message file (`-F`) that is missing or empty is
+refused before the run is queued, and the run keeps its own copy of one until
+the commit is over, so a temporary file may go in the meantime. Names may contain letters, digits, `.`, `_` and
 `-`, and must be unique among the repo's live runs.
 
 ## Making agents use the queue
@@ -90,10 +92,12 @@ commit-queue resume issue-12          # let it go on from where it stopped
   line, and `commit-queue wait` prints it once.
 - **Skip.** Steps are matched by the names on the dashboard: `Tests mobile`,
   or a group, `Tests`, for every step under it. A step that has not started
-  prints as skipped and never runs. A test, oracle or e2e suite that is
-  running is ended and reported as skipped, not failed; other steps can only
-  be skipped before they start, since ending a formatter mid-write would
-  leave half-written files staged. The CLI refuses an agent's shell
+  prints as skipped and never runs. A running one is ended and reported as
+  skipped, not failed: tests, oracles, e2e suites, lint, typecheck, builds and
+  every other check that only reads. A step that writes files of the
+  repository (Formatting, Tiers gen, Lingui extract, lint's autofix of staged
+  files, Convex validation) can only be skipped before it starts, since ending
+  it halfway would leave them half written. The CLI refuses an agent's shell
   (`CLAUDECODE` or `AI_AGENT` set), as `commit-queue require` does: skipping
   a check is the person's call.
 - **Skip all checks.** `commit-queue skip <name> --all`, or **Skip all
@@ -104,8 +108,8 @@ commit-queue resume issue-12          # let it go on from where it stopped
   refused, as with every skip.
   - A **waiting** run commits what is staged at once, without waiting for a
     slot. No check runs: nothing is formatted or generated.
-  - A **running** one starts no further step and ends its test, oracle and e2e
-    suites, as a skip of each does. Another check that is running, such as a
+  - A **running** one starts no further step and ends every running check that
+    only reads, as a skip of each does. One that writes files, such as a
     formatter, finishes, so nothing is left half written; its result no longer
     matters. A step that had failed stays failed in the timeline but does not
     block the commit. A skipped or ended suite records no pass.

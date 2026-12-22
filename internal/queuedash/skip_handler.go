@@ -16,7 +16,7 @@ type skipRequest struct {
 
 // handleSkipStep answers POST /api/runs/skip with 204 once the run's control
 // file lists the step. Its pre-commit check skips the step if it has not
-// started, and ends it if it is a running test or e2e suite. With undo it
+// started, and ends it if it is running and only reads. With undo it
 // answers 204 once the step is off the list again, for a run that has not
 // reached it: a step already skipped stays skipped.
 func (d *Dashboard) handleSkipStep(w http.ResponseWriter, r *http.Request) {

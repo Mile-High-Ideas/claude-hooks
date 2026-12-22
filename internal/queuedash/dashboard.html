@@ -1160,7 +1160,7 @@
           if (!slot?.canSkipChecks || run.skipChecksAsked) return '';
           if (run.where?.location === 'remote' && !run.where.liveSkips) return '';
           return actionButton(run, 'skip-checks', 'Skip all checks',
-            'Let this commit through without its remaining checks. Suites that are running are ended, and one that has failed no longer blocks it.');
+            'Let this commit through without its remaining checks. Running checks are ended, except one that writes files, such as a formatter; one that has failed no longer blocks it.');
         }
         if (!run.canSkipChecks) return '';
         return actionButton(run, 'skip-checks', 'Skip all checks',
@@ -1235,7 +1235,7 @@
         if (!skippableNow(run, step)) return '';
         return `<button type="button" class="skip-step" data-repo-key="${esc(run.repoKey)}"
           data-name="${esc(run.name)}" data-step="${esc(step)}"
-          title="Skip ${esc(step)}: it will not start, or a running test or e2e suite is ended"
+          title="Skip ${esc(step)}: it will not start, or is ended if it is running (one that writes files, such as a formatter, finishes)"
           aria-label="Skip ${esc(step)} in ${esc(run.name)}">skip</button>`;
       }
 
