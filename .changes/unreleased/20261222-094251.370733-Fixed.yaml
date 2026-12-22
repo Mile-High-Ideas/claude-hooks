@@ -1,3 +1,0 @@
-kind: Fixed
-body: Changes to shared code under `internal/`, which holds the dashboard, now publish a release on their own
-time: 2026-12-22T09:42:51.370733-07:00

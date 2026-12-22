@@ -1,3 +1,0 @@
-kind: Added
-body: '`commit-queue version` and `--version` print the version a binary was built as, and `commit-queue status` ends with it'
-time: 2026-12-22T09:42:51.343708-07:00
