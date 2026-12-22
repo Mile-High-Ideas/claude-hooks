@@ -191,6 +191,36 @@ path can pass without typechecking anything.
 `successMarker` applies only to `dev`. `codegen` prints no completion line and
 is judged on exit status.
 
+### Staging what codegen regenerates
+
+`codegen` rewrites `convex/_generated` in the working tree. A commit that adds
+a backend module changes `api.d.ts` there, and that file has to be in the
+commit. `stageGenerated` stages it as soon as validation passes:
+
+```jsonc
+"convex": {
+  "path": "packages/backend",
+  // Relative to the repository root. Default: nothing is staged.
+  "stageGenerated": ["packages/backend/convex/_generated"]
+}
+```
+
+A hook that stages the folder itself after `pre-commit` ends gets it into the
+commit too, but too late for the end-to-end suites: their passes are recorded
+for what is staged when they start, so `--publish-e2e-passes` finds no pass for
+the commit.
+
+- Nothing is staged when validation fails, or under `--all-files` and
+  `--check convexValidation`.
+- Only the listed paths are staged, with every change in them, so list only
+  what the project generates. `.`, a path outside the repository and patterns
+  fail at config load.
+- The end-to-end check waits for Convex validation when this is set, whatever
+  `e2eConfig.startAfter` says.
+- If another check then fails, the files stay staged.
+- A `pre-commit` older than this setting ignores it, so a hook should keep
+  staging the folder itself as well until every machine is updated.
+
 ### Production guard
 
 Before either mode runs, the check refuses to validate against a production

@@ -563,7 +563,7 @@ func run() error {
 			defer asyncWg.Done()
 			defer finish()
 			if configKey == "e2e" {
-				waitForE2EStart(os.Stdout, signals, config.E2E.StartAfter)
+				waitForE2EStart(os.Stdout, signals, e2eStartAfter(config))
 			}
 			if !beginStep(os.Stdout, displayName) {
 				return
@@ -645,7 +645,11 @@ func run() error {
 				fmt.Println("  CONVEX VALIDATION")
 				fmt.Println("================================")
 			}
-			if err := checkConvex(config.Convex); err != nil {
+			err := checkConvex(config.Convex)
+			if err == nil && !allFiles {
+				err = stageGenerated(config.Convex.StageGenerated)
+			}
+			if err != nil {
 				printStatus("Convex validation", false, "")
 				return err
 			}

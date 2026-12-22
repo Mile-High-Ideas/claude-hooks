@@ -1,0 +1,1 @@
+feat(pre-commit): convex.stageGenerated stages what Convex codegen regenerates as soon as validation passes, so end-to-end passes are recorded for the committed content
