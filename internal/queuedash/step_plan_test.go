@@ -1,0 +1,94 @@
+package queuedash
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+const planTestConfig = `{
+  // features as a repo that has just turned oracles on
+  "features": { "changelog": true, "tests": true, "oracles": true, "e2e": true, "lint": false },
+  "oraclesConfig": { "suites": [{ "name": "backend", "paths": ["packages/backend/", "bun.lockb"] }] },
+  "e2eConfig": { "suites": [
+    { "name": "portal", "paths": ["apps/portal/"] },
+    { "name": "elsewhere", "paths": ["apps/portal/"], "os": ["plan9"] }
+  ] }
+}`
+
+func planFor(t *testing.T, config string, staged stagedFiles, remote bool) *StepPlan {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, ".pre-commit.json"), []byte(config), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return ReadStepPlan(dir, staged, remote)
+}
+
+func TestReadStepPlan(t *testing.T) {
+	staged := func(files ...string) stagedFiles { return stagedFiles{files: files, known: true} }
+	tests := []struct {
+		name   string
+		staged stagedFiles
+		remote bool
+		want   string
+	}{
+		{"an affected oracle suite", staged("packages/backend/a.ts"), false, "Changelog|Oracles|Oracles backend|Tests"},
+		{"no affected suite", staged("docs/a.md"), false, "Changelog|Tests"},
+		{"a suite for another system", staged("apps/portal/a.tsx"), false, "Changelog|Tests|End-to-end tests|End-to-end tests portal"},
+		{"a remote run may have that system", staged("apps/portal/a.tsx"), true, "Changelog|Tests|End-to-end tests|End-to-end tests portal|End-to-end tests elsewhere"},
+		{"staged files unknown", stagedFiles{}, false, "Changelog|Oracles|Oracles backend|Tests|End-to-end tests|End-to-end tests portal"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := strings.Join(planFor(t, planTestConfig, tt.staged, tt.remote).steps, "|"); got != tt.want {
+				t.Errorf("steps = %s\n want  %s", got, tt.want)
+			}
+		})
+	}
+	if ReadStepPlan(t.TempDir(), stagedFiles{}, false) != nil {
+		t.Error("planned a run without a config")
+	}
+}
+
+func TestPendingStepsFollowTheRunsConfig(t *testing.T) {
+	past := func(name, repo string, steps ...string) Run {
+		return stateRun(name, StateFinished, func(r *Run) { r.RepoKey = repo }, func() []stateStep {
+			var out []stateStep
+			for _, step := range steps {
+				out = append(out, stateStep{name: step, result: StepPassed, start: qdI64(1)})
+			}
+			return out
+		}())
+	}
+	history := []Run{
+		past("other", "upc-me", "Go tests", "Typecheck"),
+		past("before", "camcoapp", "Changelog", "Lint", "Lint portal", "Repo's own step", "Tests", "Tests web", "End-to-end tests", "End-to-end tests portal"),
+	}
+	backend := stagedFiles{files: []string{"packages/backend/a.ts"}, known: true}
+	run := stateRun("now", StateRunning, func(r *Run) {
+		r.RepoKey = "camcoapp"
+		r.Plan = planFor(t, planTestConfig, backend, false)
+	}, []stateStep{{name: "Changelog", result: StepPassed, start: qdI64(1)}})
+
+	got := PendingSteps(run, history)
+
+	// Lint is off and no e2e suite is affected; Oracles has never run.
+	want := []string{"Repo's own step", "Tests", "Tests web", "Oracles", "Oracles backend"}
+	if !slices.Equal(got, want) {
+		t.Errorf("pending = %q\n   want  %q", got, want)
+	}
+
+	view := runningView(run, 10, history, &typicalCache{history: history, byMode: map[TestMode]map[string]*float64{}})
+	last := view.Pending[len(view.Pending)-1]
+	if last.Name != "Oracles backend" || last.TypicalMs != nil {
+		t.Errorf("a check with no history got %+v, want no time estimate", last)
+	}
+
+	run.Plan = nil
+	if got := PendingSteps(run, history); !slices.Contains(got, "Lint portal") || slices.Contains(got, "Go tests") {
+		t.Errorf("without a plan, want this repository's last steps, got %q", got)
+	}
+}

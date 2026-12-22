@@ -28,6 +28,8 @@ type Collector struct {
 	alive   func(pid int) bool
 	// finished caches runs whose log and exit file were unchanged, by path.
 	finished map[string]cachedRun
+	// staged caches what each running run is committing, by run ID.
+	staged map[string]stagedFiles
 	// stored remembers which finished runs this process already wrote.
 	stored map[string]bool
 }
@@ -58,6 +60,7 @@ func NewCollector(q *commitqueue.Queue, history *History, alive func(pid int) bo
 		history:  history,
 		alive:    alive,
 		finished: map[string]cachedRun{},
+		staged:   map[string]stagedFiles{},
 		stored:   map[string]bool{},
 	}
 }
@@ -180,8 +183,22 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 	}
 	if run.Worktree != nil {
 		run.HasE2E = HasE2E(*run.Worktree)
+		if run.State == StateRunning {
+			run.Plan = ReadStepPlan(*run.Worktree, c.stagedFor(run.ID, *run.Worktree), run.Where.IsRemote())
+		}
 	}
 	return run, true
+}
+
+// stagedFor is what run id is committing, read once per run: the index matches
+// HEAD again when the commit lands, before the run's log ends.
+func (c *Collector) stagedFor(id, worktree string) stagedFiles {
+	if staged, ok := c.staged[id]; ok {
+		return staged
+	}
+	staged, _ := readStagedFiles(worktree)
+	c.staged[id] = staged
+	return staged
 }
 
 // buildRunOrSkip builds a run, or reports false for a log BuildRun cannot

@@ -291,3 +291,22 @@ func TestRunWithoutOracleConfigNamesNoOracles(t *testing.T) {
 		t.Errorf("a repo with no oracle config got an oracles line:\n%s", output)
 	}
 }
+
+// A check that returns without a status line still ends its step.
+func TestFinishStepEndsASilentStep(t *testing.T) {
+	useReportDir(t)
+	var out bytes.Buffer
+	beginStep(&out, "Convex check")
+	finishStep(&out, "Convex check", nil)
+	if strings.Count(out.String(), "✅ Convex check (") != 1 {
+		t.Errorf("a silent step did not end:\n%s", out.String())
+	}
+
+	out.Reset()
+	beginStep(&out, "Lint")
+	printStatusTo(&out, "Lint", false, "3 errors")
+	finishStep(&out, "Lint", os.ErrInvalid)
+	if strings.Count(out.String(), " Lint (") != 1 {
+		t.Errorf("a step that ended itself ended twice:\n%s", out.String())
+	}
+}

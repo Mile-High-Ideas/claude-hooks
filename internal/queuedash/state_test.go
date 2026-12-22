@@ -461,7 +461,9 @@ func TestBuildDashboardStateCarriesWhereEverywhere(t *testing.T) {
 		r.RepoKey = "repo-a"
 		r.Where = tower
 	}, []stateStep{{name: "Formatting", result: StepRunning, start: qdI64(1)}}))
-	finished := ResolveWhere(stateFinished)
+	past := stateFinished
+	past.RepoKey = "repo-a"
+	finished := ResolveWhere(past)
 	state := BuildDashboardState(StateInput{
 		Runs:       []Run{running},
 		Slots:      []QueueSlot{{Slot: 1, Owner: "live", RepoKey: "repo-a"}, {Slot: 2, Owner: "manual", RepoKey: "repo-a"}},

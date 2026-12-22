@@ -156,8 +156,11 @@ type Run struct {
 	SkippedOnRequest []string `json:"skippedOnRequest,omitempty"`
 	// HasE2E is whether an unfinished run's pre-commit config has e2e suites
 	// (features.e2e), the runs the Skip e2e toggle is for.
-	HasE2E bool      `json:"hasE2E,omitempty"`
-	Steps  []RunStep `json:"steps"`
+	HasE2E bool `json:"hasE2E,omitempty"`
+	// Plan is what a running run's own config says it will do; nil when
+	// that cannot be read.
+	Plan  *StepPlan `json:"-"`
+	Steps []RunStep `json:"steps"`
 	// Where is where the run's checks ran (Tower or Local), from its
 	// where file. A run that started without one is AssumedLocal; only a
 	// run still waiting for its first slot has nil.

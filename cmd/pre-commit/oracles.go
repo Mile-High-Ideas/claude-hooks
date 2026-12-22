@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/milehighideas/claude-hooks/internal/checknames"
 )
 
 // OraclesConfig configures the oracle test check: property tests that judge
@@ -43,7 +45,7 @@ const defaultOracleTimeoutSeconds = 600
 
 // oraclesStep is the check's step name in the compact log. Each suite's step
 // starts with it, so the queue dashboard nests the suites under it.
-const oraclesStep = "Oracles"
+const oraclesStep = checknames.Oracles
 
 func oracleStepName(suite OracleSuite) string {
 	return oraclesStep + " " + suite.Name
@@ -81,7 +83,7 @@ func validateOracles(config OraclesConfig) error {
 func oracleSuitesToRun(files []string, suites []OracleSuite, all bool) []OracleSuite {
 	var selected []OracleSuite
 	for _, suite := range suites {
-		if all || slices.ContainsFunc(files, func(file string) bool { return pathsMatch(suite.Paths, file) }) {
+		if all || slices.ContainsFunc(files, func(file string) bool { return checknames.PathsMatch(suite.Paths, file) }) {
 			selected = append(selected, suite)
 		}
 	}
