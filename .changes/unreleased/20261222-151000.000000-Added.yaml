@@ -1,3 +1,0 @@
-kind: Added
-body: 'An app in `.pre-commit.json` can set `"shared": true`: a change to it then runs its own checks and also counts as a change to `sharedPaths`, which runs every other app''s'
-time: 2026-12-22T15:10:00.000000-07:00
