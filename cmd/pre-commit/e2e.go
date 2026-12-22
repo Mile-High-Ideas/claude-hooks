@@ -141,17 +141,17 @@ func e2eSuitesToRun(files []string, suites []E2ESuite, all bool, goos string) []
 			selected = append(selected, suite)
 			continue
 		}
-		if slices.ContainsFunc(files, func(file string) bool { return e2ePathsMatch(suite.Paths, file) }) {
+		if slices.ContainsFunc(files, func(file string) bool { return pathsMatch(suite.Paths, file) }) {
 			selected = append(selected, suite)
 		}
 	}
 	return selected
 }
 
-// e2ePathsMatch reports whether file is one of paths or lies under one of
+// pathsMatch reports whether file is one of paths or lies under one of
 // them. "apps/portal" and "apps/portal/" both mean the directory, and never
 // match "apps/portal-docs/...".
-func e2ePathsMatch(paths []string, file string) bool {
+func pathsMatch(paths []string, file string) bool {
 	for _, path := range paths {
 		dir := strings.TrimSuffix(path, "/")
 		if file == dir || strings.HasPrefix(file, dir+"/") {
@@ -577,8 +577,13 @@ func e2eLockWait(config E2EConfig) time.Duration {
 	return defaultE2ELockWaitSeconds * time.Second
 }
 
-// e2eReportName is the suite's report folder name: its name, lowercased and
-// hyphenated.
+// e2eReportName is the suite's report folder name.
 func e2eReportName(suite E2ESuite) string {
-	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(suite.Name)), " ", "-")
+	return suiteReportName(suite.Name)
+}
+
+// suiteReportName is the report folder of a suite named name: the name,
+// lowercased and hyphenated.
+func suiteReportName(name string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(name)), " ", "-")
 }

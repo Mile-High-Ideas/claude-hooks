@@ -1,0 +1,1 @@
+feat(pre-commit): add an oracles check that runs configured oracle (property) test suites whose paths changed, with its own Oracles line in the output and on the commit queue dashboard

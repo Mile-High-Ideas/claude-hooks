@@ -80,7 +80,7 @@ commit-queue resume issue-12          # let it go on from where it stopped
   run's card over. A runner older than this feature just stops.
 - **Skip.** Steps are matched by the names on the dashboard: `Tests mobile`,
   or a group, `Tests`, for every step under it. A step that has not started
-  prints as skipped and never runs. A test suite or e2e suite that is
+  prints as skipped and never runs. A test, oracle or e2e suite that is
   running is ended and reported as skipped, not failed; other steps can only
   be skipped before they start, since ending a formatter mid-write would
   leave half-written files staged. The CLI refuses an agent's shell
