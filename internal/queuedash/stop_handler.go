@@ -84,7 +84,7 @@ func stopErrorStatus(err error) int {
 	case errors.Is(err, commitqueue.ErrNotQueued), errors.Is(err, commitqueue.ErrNotWaiting):
 		return http.StatusNotFound
 	case errors.Is(err, commitqueue.ErrNotRunning), errors.Is(err, commitqueue.ErrNotARunner),
-		errors.Is(err, commitqueue.ErrChecksStarted), errors.Is(err, commitqueue.ErrCannotSkipChecks):
+		errors.Is(err, commitqueue.ErrCannotSkipChecks):
 		return http.StatusConflict
 	default:
 		return http.StatusInternalServerError

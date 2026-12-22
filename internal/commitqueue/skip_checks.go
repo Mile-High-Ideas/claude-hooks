@@ -10,43 +10,54 @@ var (
 	// all the caller's checks: it has left the line, holds no slot, and
 	// should commit without its hooks.
 	ErrChecksSkipped = errors.New("commitqueue: all checks skipped on request")
-	// ErrChecksStarted: SkipChecks named a run that already has a slot.
-	ErrChecksStarted = errors.New("commitqueue: its checks have started; they can only all be skipped while it waits")
-	// ErrCannotSkipChecks: SkipChecks named a waiter that cannot take it.
-	ErrCannotSkipChecks = errors.New("commitqueue: this run cannot skip all its checks: it went back in line after its checks had started, or it was queued by an older commit-queue or by acquire")
+	// ErrCannotSkipChecks: SkipChecks named a run that does not take it.
+	ErrCannotSkipChecks = errors.New("commitqueue: this run cannot skip all its checks: it was queued by an older commit-queue, or by acquire")
 )
 
-// SkipChecks asks a waiting run to commit at once without any of its checks.
-// Its runner sees it on its next look at the line. The request and the
-// runner's turn are decided under one lock: either the run is still waiting
-// and will never take a slot, or it has one and this returns
-// ErrChecksStarted. A run cannot do both.
+// SkipChecks asks a run to commit without its remaining checks. A waiting run
+// leaves the line and commits at once. A running one ends what it is running,
+// starts nothing more, and commits; a pause is lifted so it can.
+//
+// The request is made under the lock that grants and frees slots, so a run
+// sees it exactly once, either in the line or while it holds its slot. One that
+// has already let go of its slot is over, and gets ErrNotQueued.
 func (q *Queue) SkipChecks(ref RunRef) error {
 	return q.withLock(func() error {
-		held, err := q.heldSlots()
+		able, err := q.canSkipChecks(ref)
 		if err != nil {
 			return err
 		}
-		for _, s := range held {
-			if s.Name == ref.Name && s.Repo == ref.Repo {
-				return fmt.Errorf("%w: %s", ErrChecksStarted, ref.Name)
-			}
+		if !able {
+			return fmt.Errorf("%w: %s", ErrCannotSkipChecks, ref.Name)
 		}
-		waiting, err := q.tickets()
-		if err != nil {
-			return err
-		}
-		for _, t := range waiting {
-			if t.Name != ref.Name || t.Repo != ref.Repo {
-				continue
-			}
-			if !t.CanSkipChecks {
-				return fmt.Errorf("%w: %s", ErrCannotSkipChecks, ref.Name)
-			}
-			return q.updateControlLocked(ref, func(ctl *RunControl) { ctl.SkipChecks = true })
-		}
-		return fmt.Errorf("%w: %s", ErrNotQueued, ref.Name)
+		return q.updateControlLocked(ref, func(ctl *RunControl) {
+			ctl.SkipChecks = true
+			ctl.PausedAt = 0
+		})
 	})
+}
+
+// canSkipChecks finds ref's slot or ticket. Call it with the lock held.
+func (q *Queue) canSkipChecks(ref RunRef) (bool, error) {
+	held, err := q.heldSlots()
+	if err != nil {
+		return false, err
+	}
+	for _, s := range held {
+		if s.Name == ref.Name && s.Repo == ref.Repo {
+			return s.CanSkipChecks, nil
+		}
+	}
+	waiting, err := q.tickets()
+	if err != nil {
+		return false, err
+	}
+	for _, t := range waiting {
+		if t.Name == ref.Name && t.Repo == ref.Repo {
+			return t.CanSkipChecks, nil
+		}
+	}
+	return false, fmt.Errorf("%w: %s", ErrNotQueued, ref.Name)
 }
 
 // takeChecksSkip takes t out of the line when its checks were asked to be

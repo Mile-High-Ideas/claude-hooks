@@ -5,11 +5,11 @@ package queuedash
 // run here (AssumedLocal), so the dashboard, history and status agree. A
 // run still waiting keeps only what was recorded, which is where a requeued
 // run ran last time: one that has not started has run nowhere yet, and one
-// committed without its checks never does. Each
+// committed from the line without its checks never does. Each
 // stamped step then gets its own location; derived steps (setup, finish)
 // get none.
 func ResolveWhere(run Run) Run {
-	if run.State != StateWaiting && !run.ChecksSkipped {
+	if run.State != StateWaiting && (!run.ChecksSkipped || run.SlotAcquiredAt != nil) {
 		run.Where = EffectiveWhere(run.Where)
 	}
 	run.Steps = stepsWithWhere(run.Steps, run.Where)

@@ -248,6 +248,9 @@
           animation: none;
         }
       }
+      .held-why {
+        font-size: 12px;
+      }
       .step.pending .label {
         color: var(--muted);
       }
@@ -1116,15 +1119,40 @@
         return ` <span class="badge warn e2e-skipped" title="e2e skipped for this commit: no e2e pass is recorded for its content, so a later commit (the release commit or the merge to main) has to run it.">e2e skipped</span>`;
       }
 
+      // A run put back in line when nothing else could take its place waits on
+      // hold: running it again at once would only lose its progress.
+      function heldNote(run, nowMs) {
+        if (!(run.heldAt > 0)) return '';
+        return ` <span class="badge warn">on hold ${dur(Math.max(0, nowMs - run.heldAt))}</span>
+          <div class="muted held-why">Nothing else was waiting that could take its place. Resume lets it run.</div>`;
+      }
+
+      function resumeHeldButton(run) {
+        if (!(run.heldAt > 0)) return '';
+        return `<button type="button" class="pause-run" data-repo-key="${esc(run.repoKey)}"
+          data-name="${esc(run.name)}" data-resume="true" title="Let this commit take its turn"
+          aria-label="Resume ${esc(run.name)}">Resume</button>`;
+      }
+
       // "checks skipped" on a commit someone let through without any check.
       function checksSkippedBadge(run) {
         if (!run.checksSkipped) return '';
-        return ` <span class="badge warn" title="Committed with git's --no-verify on request: no check ran, nothing was formatted or generated, and no pass is recorded for its content.">checks skipped</span>`;
+        return ` <span class="badge warn" title="Someone let this commit through without all its checks. The ones that ran are in its timeline; nothing is recorded as passed for the rest.">checks skipped</span>`;
       }
 
-      // Skip all checks, on a waiting run whose checks never started.
-      function skipChecksButton(run) {
-        if (!run.repoKey || !run.canSkipChecks) return '';
+      // Skip all checks: a waiting run commits at once, a running one ends
+      // its suites, starts nothing more and commits. A remote run whose checks
+      // cannot be reached mid-run gets no button, as for Pause.
+      function skipChecksButton(run, slots) {
+        if (!run.repoKey) return '';
+        if (slots) {
+          const slot = slots.find((s) => s.owner === run.name && s.repoKey === run.repoKey);
+          if (!slot?.canSkipChecks || run.skipChecksAsked) return '';
+          if (run.where?.location === 'remote' && !run.where.liveSkips) return '';
+          return actionButton(run, 'skip-checks', 'Skip all checks',
+            'Let this commit through without its remaining checks. Suites that are running are ended, and one that has failed no longer blocks it.');
+        }
+        if (!run.canSkipChecks) return '';
         return actionButton(run, 'skip-checks', 'Skip all checks',
           'Commit what is staged now, without waiting and without any check, as git commit --no-verify does. Formatting and generated files are skipped too.');
       }
@@ -1256,13 +1284,15 @@
       ${testModeBadge(run.testMode)}
       ${failing ? '<span class="badge bad">a step failed</span>' : ''}
       ${pausedBadge(run, state.generatedAt)}
+      ${run.skipChecksAsked ? '<span class="badge warn">skipping checks</span>' : ''}
       ${e2eSkippedBadge(run)}
       ${run.requeues ? `<span class="badge tag">requeued${run.requeues > 1 ? ` ×${run.requeues}` : ''}</span>` : ''}
       <span class="card-actions">
         ${reportsButton(run)}
         ${skipE2EButton(run, false)}
+        ${skipChecksButton(run, state.slots)}
         ${pauseButton(run)}
-        ${actionButton(run, 'requeue', 'Back in line', 'Abort this commit and put it back in line at #2; it reruns when served')}
+        ${actionButton(run, 'requeue', 'Back in line', 'Abort this commit and put it back in line at #2; it reruns when served. With nothing else waiting that could take its place, it goes back on hold until you resume it.')}
         ${stopButton(run, 'Stop', 'Abort this commit and free its slot')}
       </span>
     </div>
@@ -1597,7 +1627,7 @@
         const rows = state.waiting
           .map(
             (w, i) => `<tr class="waiter" draggable="true" data-id="${esc(w.id)}">
-    <td class="num"><span class="grip" aria-hidden="true">⋮⋮</span>${w.position}</td><td>${esc(w.name)}${whereBadge(w.where)}${e2eSkippedBadge(w)}</td>
+    <td class="num"><span class="grip" aria-hidden="true">⋮⋮</span>${w.position}</td><td>${esc(w.name)}${whereBadge(w.where)}${e2eSkippedBadge(w)}${heldNote(w, state.generatedAt)}</td>
     <td class="hide-sm">${esc(w.repo)}</td>
     <td class="mono hide-sm">${esc(w.branch ?? '')}</td>
     <td class="hide-sm">${esc(w.subject ?? '')}</td>
@@ -1607,6 +1637,7 @@
         aria-label="Move ${esc(w.name)} up" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button type="button" class="nudge" data-id="${esc(w.id)}" data-step="1"
         aria-label="Move ${esc(w.name)} down" ${i === last ? 'disabled' : ''}>↓</button>
+      ${resumeHeldButton(w)}
       ${skipE2EButton(w, true)}
       ${skipChecksButton(w)}
       ${targetPicker(w)}
@@ -1913,6 +1944,14 @@
         });
       });
 
+      $('waiting').addEventListener('click', (event) => {
+        const button = event.target.closest('button.pause-run');
+        if (!button || button.disabled) return;
+        button.disabled = true;
+        const { repoKey, name } = button.dataset;
+        postAction('/api/runs/pause', { repoKey, name, resume: true }, `Could not resume ${name}`);
+      });
+
       $('running').addEventListener('click', (event) => {
         const button = event.target.closest('button.pause-run');
         if (!button || button.disabled) return;
@@ -1982,11 +2021,13 @@
         sendOrder(ids);
       });
 
-      $('waiting').addEventListener('click', (event) => {
-        const button = event.target.closest('button.skip-checks');
-        if (!button || button.disabled) return;
-        skipAllChecks(button.dataset.repoKey, button.dataset.name);
-      });
+      for (const section of ['running', 'waiting']) {
+        $(section).addEventListener('click', (event) => {
+          const button = event.target.closest('button.skip-checks');
+          if (!button || button.disabled) return;
+          skipAllChecks(button.dataset.repoKey, button.dataset.name);
+        });
+      }
 
       $('waiting').addEventListener('dragstart', (event) => {
         const row = event.target.closest('tr.waiter');

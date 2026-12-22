@@ -84,7 +84,7 @@ func TestWaitForNewExitsIgnoresOldOnes(t *testing.T) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		runs, err := waitForNewExits(ctx, filepath.Join(dir, "*.exit"), since, time.Millisecond)
+		runs, err := waitForNewExits(ctx, filepath.Join(dir, "*.exit"), since, time.Millisecond, func() {})
 		if err != nil {
 			t.Errorf("waitForNewExits = %v", err)
 		}

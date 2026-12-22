@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"time"
 )
 
@@ -81,6 +82,9 @@ func (q *Queue) enqueue(c Caller) (Ticket, []Reclaimed, error) {
 
 		CanSkipChecks: c.CanSkipChecks,
 	}
+	if c.Hold {
+		t.HeldAt = q.now().UnixMilli()
+	}
 	var reclaimed []Reclaimed
 	err := q.withLock(func() error {
 		var err error
@@ -124,6 +128,13 @@ func (q *Queue) tryGrant(t Ticket, c Caller) (*Slot, int, []Reclaimed, error) {
 		if skipped, err := q.takeChecksSkip(t); err != nil || skipped {
 			return errors.Join(err, skippedError(skipped))
 		}
+		// Runs on hold are passed over: they neither take a slot nor keep one
+		// from the runs behind them.
+		waiting = slices.DeleteFunc(waiting, func(w Ticket) bool { return w.HeldAt > 0 })
+		turn := indexOfTicket(waiting, t.ID) + 1
+		if turn == 0 {
+			return nil
+		}
 		free := freeSlotNumbers(held, q.slots)
 		slot := Slot{
 			Name:      c.Name,
@@ -131,16 +142,18 @@ func (q *Queue) tryGrant(t Ticket, c Caller) (*Slot, int, []Reclaimed, error) {
 			PID:       c.slotPID(),
 			QueuedAt:  t.Arrived(),
 			StartedAt: q.now().UnixNano(),
+
+			CanSkipChecks: c.CanSkipChecks,
 		}
 		if remotes := q.currentRemotes(); len(remotes) > 0 {
 			if !q.scheduleGrant(&slot, t, waiting, held, free, remotes) {
 				return nil
 			}
 		} else {
-			if position > len(free) {
+			if turn > len(free) {
 				return nil
 			}
-			slot.Number = free[position-1]
+			slot.Number = free[turn-1]
 		}
 		if err := writeNewJSON(q.pathOf(slot), slot); err != nil {
 			// Another process took this slot first: a runner from before

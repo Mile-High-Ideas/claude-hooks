@@ -178,6 +178,7 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 	}
 	if ctl, err := c.queue.ReadControlByKey(repoKey, name); err == nil {
 		run.SkipRequested = ctl.Skip
+		run.SkipChecksAsked = ctl.SkipChecks
 		run.Target = ctl.Target
 		run.PausedAt = ctl.PausedAt
 	}
@@ -279,6 +280,8 @@ func queueSlots(snap commitqueue.Snapshot) []QueueSlot {
 			Repo:      commitqueue.RepoLabel(s.Repo),
 			StartedAt: s.StartedAt / int64(time.Millisecond),
 			Worker:    s.Worker,
+
+			CanSkipChecks: s.CanSkipChecks,
 		})
 	}
 	return out
@@ -296,6 +299,7 @@ func queueTickets(snap commitqueue.Snapshot) []QueueTicket {
 			Scheduled: t.Scheduled,
 
 			CanSkipChecks: t.CanSkipChecks,
+			HeldAt:        t.HeldAt,
 		})
 	}
 	return out

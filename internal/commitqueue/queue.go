@@ -81,9 +81,12 @@ type Ticket struct {
 	// existed means.
 	Scheduled bool `json:"scheduled,omitempty"`
 	// CanSkipChecks is whether the run's runner takes SkipChecks: a runner
-	// from before it, `acquire`, and a run whose checks already ran once
-	// (requeued) do not.
+	// from before it, and `acquire`, do not.
 	CanSkipChecks bool `json:"canSkipChecks,omitempty"`
+	// HeldAt, when above zero, is when the run went back in line on hold
+	// (unix milliseconds): it keeps its place but is passed over until
+	// Resume, because nothing else could have used the slot it gave up.
+	HeldAt int64 `json:"heldAt,omitempty"`
 	// EnqueuedAt is when the ticket really joined, set once a reorder moves
 	// QueuedAt away from it. Zero means QueuedAt is still the arrival.
 	EnqueuedAt int64 `json:"enqueuedAt,omitempty"`
@@ -118,6 +121,9 @@ type Slot struct {
 	// are configured: TargetLocal for one of this machine's slots, or the
 	// worker's name for a remote hold. Empty when the hook chooses.
 	Target string `json:"target,omitempty"`
+	// CanSkipChecks is whether the run's runner takes SkipChecks, from its
+	// ticket.
+	CanSkipChecks bool `json:"canSkipChecks,omitempty"`
 }
 
 // Remote reports whether s is a remote hold rather than one of this
@@ -141,9 +147,12 @@ type Caller struct {
 	// repository whose hook takes COMMIT_QUEUE_TARGET. Otherwise it takes
 	// one of this machine's slots.
 	Scheduled bool
-	// CanSkipChecks lets SkipChecks take the caller out of the line:
-	// Acquire then returns ErrChecksSkipped instead of a slot.
+	// CanSkipChecks lets SkipChecks take the caller out of the line, when
+	// Acquire returns ErrChecksSkipped instead of a slot. A caller that has
+	// its slot finds the request in its control file.
 	CanSkipChecks bool
+	// Hold queues the caller on hold (Ticket.HeldAt).
+	Hold bool
 }
 
 func (c Caller) slotPID() int {

@@ -23,8 +23,14 @@ func TestSkipChecksTakesAWaiterOutOfTheLine(t *testing.T) {
 	}()
 	<-waiting
 
-	if err := q.SkipChecks(RunRef{"runs", "/repo"}); !errors.Is(err, ErrChecksStarted) {
-		t.Errorf("a run with a slot: %v, want ErrChecksStarted", err)
+	if err := q.Pause(RunRef{"runs", "/repo"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.SkipChecks(RunRef{"runs", "/repo"}); err != nil {
+		t.Errorf("a run with a slot: %v", err)
+	}
+	if ctl, err := q.ReadControl(RunRef{"runs", "/repo"}); err != nil || !ctl.SkipChecks || ctl.Paused() {
+		t.Errorf("control = %+v, %v; want the skip asked and the pause lifted", ctl, err)
 	}
 	if err := q.SkipChecks(RunRef{"waits", "/other"}); !errors.Is(err, ErrNotQueued) {
 		t.Errorf("another repository's name: %v, want ErrNotQueued", err)
@@ -61,8 +67,8 @@ func TestSkipChecksRefusesAWaiterThatCannot(t *testing.T) {
 	}
 }
 
-// The request races the grant of a free slot: whichever comes first wins,
-// and the loser is told. A run never gets a slot after an accepted request.
+// The request races the grant of a free slot. Whichever comes first, an
+// accepted request reaches the run: in the line, or in its control file.
 func TestSkipChecksRacingAGrantHasOneOutcome(t *testing.T) {
 	q := newSkipQueue(t)
 	ref := RunRef{"racer", "/repo"}
@@ -83,7 +89,12 @@ func TestSkipChecksRacingAGrantHasOneOutcome(t *testing.T) {
 		switch {
 		case errors.Is(acquireErr, ErrChecksSkipped) && skipErr == nil:
 			skippedRuns++
-		case acquireErr == nil && (errors.Is(skipErr, ErrChecksStarted) || errors.Is(skipErr, ErrNotQueued)):
+		case acquireErr == nil && skipErr == nil:
+			if ctl, err := q.ReadControl(ref); err != nil || !ctl.SkipChecks {
+				t.Fatalf("an accepted request is lost: %+v, %v", ctl, err)
+			}
+			granted++
+		case acquireErr == nil && errors.Is(skipErr, ErrNotQueued):
 			granted++
 		default:
 			t.Fatalf("Acquire = %v, SkipChecks = %v: not one clear outcome", acquireErr, skipErr)

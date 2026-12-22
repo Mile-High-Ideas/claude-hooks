@@ -5,9 +5,9 @@ import (
 	"net/http"
 )
 
-// handleSkipChecks answers POST /api/runs/skip-checks with 204 once a waiting
-// run is told to commit at once without any of its checks, and 409 for a run
-// whose checks have started. Same-origin JSON only, as for every action.
+// handleSkipChecks answers POST /api/runs/skip-checks with 204 once a run is
+// told to commit without its remaining checks, and 409 for one that cannot (an
+// older runner's, or a slot held with acquire). Same-origin JSON only, as for every action.
 func (d *Dashboard) handleSkipChecks(w http.ResponseWriter, r *http.Request) {
 	if status, msg := checkActionRequest(r); status != 0 {
 		http.Error(w, msg, status)

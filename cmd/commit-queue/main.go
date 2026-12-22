@@ -53,12 +53,13 @@ const usage = `usage:
   commit-queue move <name> <position>   reorder the line; 1 is next
   commit-queue bump <name>              move to the front of the line
   commit-queue stop <name>              abort a running commit, or leave the line
-  commit-queue requeue <name> [pos]     abort a running commit and put it back in line (default #2)
+  commit-queue requeue <name> [pos]     abort a running commit and put it back in line (default #2);
+                                        on hold when nothing else could take its place
   commit-queue swap <running> <waiting> give a running commit's slot to a waiting one
   commit-queue skip <name> <step>...    skip steps of a queued run ("Tests mobile", or a group: "Tests")
-  commit-queue skip <name> --all        commit a waiting run now, without any checks (git's --no-verify)
+  commit-queue skip <name> --all        let a run commit without its remaining checks, as git's --no-verify does
   commit-queue pause <name>             freeze a running commit's checks; it keeps its slot
-  commit-queue resume <name>            let a paused commit go on where it stopped
+  commit-queue resume <name>            let a paused commit go on where it stopped, or one on hold take its turn
   commit-queue status [--json]
   commit-queue wait [--all] [--poll <duration>]
   commit-queue dashboard [--host 127.0.0.1] [--port 4180] [--window 50] [--once]

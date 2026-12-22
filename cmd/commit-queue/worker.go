@@ -27,11 +27,15 @@ const workerUsage = `usage:
   commit-queue worker pick [--only <worker>] [--needs a,b] [--prefer a,b] [--when-busy local|wait] [--timeout 4s] [--json] [--file <workers.json>]
   commit-queue worker list [--json] [--file <workers.json>]
   commit-queue worker lib
+  commit-queue worker end-with <pid>
   commit-queue worker sync-control --host <h> --watch <run output> [--every 2s] [--ssh-option K=V]...
 
 pick prints shell assignments (WORKER_NAME is empty when the run should stay
 local), exits 3 when there is no workers file, and with --only exits 4
 when that worker cannot take the run.
+
+end-with runs on a worker, started by the worker library: when the connection
+its output goes to closes, it ends <pid> and everything under it.
 `
 
 // runWorker dispatches `commit-queue worker <sub>`.
@@ -48,6 +52,8 @@ func runWorker(args []string, out, errOut io.Writer) int {
 	case "lib":
 		say(out, "%s", workerpool.Lib)
 		return 0
+	case "end-with":
+		return workerEndWith(args[1:], errOut)
 	case "sync-control":
 		return workerSyncControl(args[1:], errOut)
 	default:

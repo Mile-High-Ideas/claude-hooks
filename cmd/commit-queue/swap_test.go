@@ -12,15 +12,11 @@ import (
 	"time"
 )
 
-// startRunner runs this test binary as `commit-queue run name worktree`.
+// startRunner runs `commit-queue run name worktree`.
 func startRunner(t *testing.T, name, worktree, message string) <-chan error {
 	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(self, "run", name, worktree, "-m", message)
-	cmd.Env = append(os.Environ(), "COMMIT_QUEUE_TEST_AS_COMMAND=1", "COMMIT_QUEUE_SLOTS=1")
+	cmd := exec.Command(builtBinary(t, "commit-queue"), "run", name, worktree, "-m", message)
+	cmd.Env = append(os.Environ(), "COMMIT_QUEUE_SLOTS=1")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

@@ -194,6 +194,7 @@ func waitingViews(in StateInput) []WaitingView {
 			Scheduled: t.Scheduled,
 
 			CanSkipChecks: t.CanSkipChecks,
+			HeldAt:        t.HeldAt,
 		}
 		if r, ok := waitingRunFor(in.Runs, t); ok {
 			view.Branch = r.Branch

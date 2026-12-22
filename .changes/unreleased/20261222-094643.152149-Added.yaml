@@ -1,3 +1,3 @@
 kind: Added
-body: 'Skip all checks of a waiting commit, from the dashboard or with `commit-queue skip <name> --all`: it commits at once without its hooks and shows as a success marked "checks skipped"'
+body: 'Skip all checks of a waiting or running commit, from the dashboard or with `commit-queue skip <name> --all`: it commits without its remaining checks and shows as a success marked "checks skipped"'
 time: 2026-12-22T09:46:43.152149-07:00

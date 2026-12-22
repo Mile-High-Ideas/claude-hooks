@@ -146,6 +146,9 @@ type Run struct {
 	// SkipRequested lists the steps someone asked this unfinished run to
 	// skip (commit-queue skip, or the dashboard).
 	SkipRequested []string `json:"skipRequested"`
+	// SkipChecksAsked is true once someone asked this unfinished run to
+	// commit without its remaining checks.
+	SkipChecksAsked bool `json:"skipChecksAsked,omitempty"`
 	// Target is the target someone pinned this unfinished run to: "local"
 	// or a worker's name; empty for automatic.
 	Target string `json:"target,omitempty"`
@@ -305,6 +308,8 @@ type QueueSlot struct {
 	// Where is set on a slot held without a run log (commit-queue
 	// acquire): whatever holds it runs here.
 	Where *Where `json:"where,omitempty"`
+	// CanSkipChecks is whether the run can skip its remaining checks.
+	CanSkipChecks bool `json:"canSkipChecks,omitempty"`
 }
 
 // QueueTicket is one waiter, from the queue state, in serving order.
@@ -319,6 +324,8 @@ type QueueTicket struct {
 	Scheduled bool `json:"scheduled,omitempty"`
 	// CanSkipChecks is whether the run can still skip all its checks.
 	CanSkipChecks bool `json:"canSkipChecks,omitempty"`
+	// HeldAt is when the run went back in line on hold (Unix ms), or 0.
+	HeldAt int64 `json:"heldAt,omitempty"`
 }
 
 // WaitingView is one waiter as the page shows it. Position 1 is next.
@@ -345,6 +352,9 @@ type WaitingView struct {
 	Scheduled bool `json:"scheduled,omitempty"`
 	// CanSkipChecks is whether the page offers Skip all checks.
 	CanSkipChecks bool `json:"canSkipChecks,omitempty"`
+	// HeldAt is when the run went back in line on hold (Unix ms); the page
+	// says why and offers Resume.
+	HeldAt int64 `json:"heldAt,omitempty"`
 	// Where is where a requeued run's checks ran last time, if known.
 	Where    *Where `json:"where"`
 	QueuedAt int64  `json:"queuedAt"`

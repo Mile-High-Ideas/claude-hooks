@@ -7,28 +7,16 @@ import (
 	"syscall"
 )
 
-// startInOwnProcessGroup makes cmd lead a new process group, so a stop
-// reaches the hooks and every check under them, not just the commit itself.
+// startInOwnProcessGroup makes cmd lead a new process group, apart from the
+// runner's, so a Ctrl-C meant for the runner does not also reach the commit.
 func startInOwnProcessGroup(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 }
 
-// signalProcessGroup sends sig to cmd and everything in its group.
-func signalProcessGroup(cmd *exec.Cmd, sig syscall.Signal) error {
+// killGroup kills cmd's process group.
+func killGroup(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil
 	}
-	return syscall.Kill(-cmd.Process.Pid, sig)
+	return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 }
-
-// terminateGroup asks the group to stop. A paused run's checks are frozen
-// (SIGSTOP), and act on SIGTERM only once continued, so they are continued
-// too.
-func terminateGroup(cmd *exec.Cmd) error {
-	err := signalProcessGroup(cmd, syscall.SIGTERM)
-	_ = signalProcessGroup(cmd, syscall.SIGCONT)
-	return err
-}
-
-// killGroup makes the group stop.
-func killGroup(cmd *exec.Cmd) error { return signalProcessGroup(cmd, syscall.SIGKILL) }

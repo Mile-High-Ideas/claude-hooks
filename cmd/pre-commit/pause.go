@@ -43,6 +43,7 @@ func (c *stepControl) refreshLocked() {
 	}
 	if ctl, err := commitqueue.ReadControlFile(c.path); err == nil {
 		c.skip = ctl.Skip
+		c.skipAll = ctl.SkipChecks
 		c.pause.wanted = ctl.Paused()
 	}
 	c.readAt = time.Now()

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/milehighideas/claude-hooks/internal/checknames"
+	"github.com/milehighideas/claude-hooks/internal/proctree"
 )
 
 // E2EConfig configures the end-to-end test check.
@@ -448,11 +449,15 @@ func withEnv(env, extra map[string]string) map[string]string {
 	return merged
 }
 
+// timeoutGrace is how long a timed-out suite gets to stop its servers.
+const timeoutGrace = 10 * time.Second
+
 // runWithTimeout runs a command in dir with extra env, capturing its output.
-// Past the timeout it kills the command's whole process group, so servers the
-// command started (a dev server, a database) do not outlive it.
+// Past the timeout it ends the command with everything it started, so servers
+// (a dev server, a database) do not outlive it: SIGTERM first, then SIGKILL
+// after timeoutGrace.
 //
-// When step is set, the group is tracked under it, so a skip that arrives
+// When step is set, the command is tracked under it, so a skip that arrives
 // while it runs ends it and returns errStepSkipped.
 func runWithTimeout(step, dir string, env map[string]string, timeout time.Duration, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
@@ -471,12 +476,11 @@ func runWithTimeout(step, dir string, env map[string]string, timeout time.Durati
 	cmd.Stderr = &output
 	startInOwnProcessGroup(cmd)
 
-	if err := cmd.Start(); err != nil {
+	untrack, err := steps.start(step, cmd)
+	if err != nil {
 		return "", fmt.Errorf("start %s: %w", name, err)
 	}
-	if step != "" {
-		defer steps.track(step, cmd)()
-	}
+	defer untrack()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	finished := make(chan struct{})
@@ -484,14 +488,17 @@ func runWithTimeout(step, dir string, env map[string]string, timeout time.Durati
 
 	select {
 	case err := <-done:
+		// A helper of a server the suite closed may still run, one more after
+		// every run.
+		proctree.EndGroup(cmd.Process.Pid, timeoutGrace)
 		if step != "" && steps.wasSkipped(step) {
 			return stripANSI(output.String()), errStepSkipped
 		}
 		return stripANSI(output.String()), err
 	case <-pauseAwareTimeout(finished, timeout):
-		killErr := killProcessGroup(cmd)
+		proctree.End([]int{cmd.Process.Pid}, timeoutGrace)
 		waitErr := <-done
-		return stripANSI(output.String()), fmt.Errorf("timed out after %s (%w)", timeout, errors.Join(killErr, waitErr))
+		return stripANSI(output.String()), fmt.Errorf("timed out after %s (%w)", timeout, waitErr)
 	}
 }
 

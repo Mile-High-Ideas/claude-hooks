@@ -96,9 +96,17 @@ func writeStatusText(out io.Writer, report statusReport, now time.Time) {
 		say(out, "  %-6s  %-28s %-24s %s%s\n", slotTag(s.Slot), s.Name, commitqueue.RepoLabel(s.Repo), roundDur(now.Sub(time.Unix(0, s.StartedAt))), whereTag(s.Where))
 	}
 	for i, t := range report.Waiting {
-		say(out, "  #%-5d %-28s %-24s waiting %s%s\n", i+1, t.Name, commitqueue.RepoLabel(t.Repo), roundDur(now.Sub(time.Unix(0, t.Arrived()))), whereTag(t.Where))
+		say(out, "  #%-5d %-28s %-24s waiting %s%s%s\n", i+1, t.Name, commitqueue.RepoLabel(t.Repo), roundDur(now.Sub(time.Unix(0, t.Arrived()))), whereTag(t.Where), holdNote(t.Ticket))
 	}
 	say(out, "%s%s\n", versionPrefix, report.Version)
+}
+
+// holdNote says that a waiter is on hold, and what lets it go on.
+func holdNote(t commitqueue.Ticket) string {
+	if t.HeldAt == 0 {
+		return ""
+	}
+	return " · on hold, will not run until: commit-queue resume " + t.Name
 }
 
 // slotTag is "slot-1" for a numbered slot and "remote" for a run handed

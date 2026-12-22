@@ -154,6 +154,10 @@ func requeueRun(name, position string, out, errOut io.Writer) int {
 		say(errOut, "%v\n", err)
 		return 1
 	}
+	if stopped.OnHold {
+		say(out, "[commit-queue] requeuing %s: its commit is being aborted and slot-%d freed. Nothing else is waiting that could take its place, so it goes back in line on hold; commit-queue resume %s lets it run\n", name, stopped.Slot, name)
+		return 0
+	}
 	say(out, "[commit-queue] requeuing %s: its commit is being aborted, slot-%d freed, and it goes back in at #%d\n", name, stopped.Slot, at)
 	return 0
 }

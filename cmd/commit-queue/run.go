@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/milehighideas/claude-hooks/internal/commitqueue"
+	"github.com/milehighideas/claude-hooks/internal/proctree"
 	"github.com/milehighideas/claude-hooks/internal/queuedash"
 )
 
@@ -128,14 +129,18 @@ func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, 
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigs)
 
-	moveTo := 0
+	var back commitqueue.Requeued
+	staged := &stagedIndex{worktree: worktree}
 	for {
-		code, requeueAt := commitAttempt(sigs, q, ref, worktree, gitArgs, env, log, moveTo, !cfg.Targets)
-		if requeueAt == 0 {
+		var code int
+		code, back = commitAttempt(sigs, q, ref, worktree, gitArgs, env, log, back, !cfg.Targets, staged)
+		if back.Position == 0 {
 			return code
 		}
-		say(log, "[run-commit] requeued: back in line at #%d\n", requeueAt)
-		moveTo = requeueAt
+		say(log, "[run-commit] requeued: back in line at #%d\n", back.Position)
+		if back.Hold {
+			say(log, "[run-commit] on hold: nothing else was waiting that could take its place; commit-queue resume %s lets it run\n", name)
+		}
 	}
 }
 
@@ -161,22 +166,21 @@ const ControlEnv = "COMMIT_QUEUE_CONTROL"
 // status can show where the checks ran.
 const WhereFileEnv = "COMMIT_QUEUE_WHERE_FILE"
 
-// commitAttempt waits for a slot, moving to position moveTo first when it is
-// above zero, runs the commit, and frees the slot. When a stop ended the
-// commit and a requeue was asked for, it returns that position so the run
-// goes back in line; otherwise 0 and the exit code. A localOnly run never
+// commitAttempt waits for a slot, from the place in the line that back names
+// when the run was requeued, runs the commit, and frees the slot. When a stop
+// ended the commit and a requeue was asked for, it returns that, so the run
+// goes back in line; otherwise the zero value and the exit code. A localOnly run never
 // goes to a remote worker: its hook does not take a target.
-func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, gitArgs, env []string, log io.Writer, moveTo int, localOnly bool) (int, int) {
+func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, gitArgs, env []string, log io.Writer, back commitqueue.Requeued, localOnly bool, staged *stagedIndex) (int, commitqueue.Requeued) {
+	var done commitqueue.Requeued
 	ctx, stop := signalContext(sigs)
 	defer stop()
-	// A run sent back to the line may have staged half of what its checks
-	// rewrite, so only one whose checks never started can skip them all.
-	caller := commitqueue.Caller{Name: ref.Name, Repo: ref.Repo, Scheduled: !localOnly, CanSkipChecks: moveTo == 0}
+	caller := commitqueue.Caller{Name: ref.Name, Repo: ref.Repo, Scheduled: !localOnly, CanSkipChecks: true, Hold: back.Hold}
 	slot, err := q.Acquire(ctx, caller,
 		func(position int) {
-			if moveTo > 0 && moveTo != position {
-				if err := q.Move(ref.Name, ref.Repo, moveTo); err == nil {
-					position = moveTo
+			if back.Position > 0 && back.Position != position {
+				if err := q.Move(ref.Name, ref.Repo, back.Position); err == nil {
+					position = back.Position
 				}
 			}
 			say(log, "[commit-queue] %s waiting, position %d of the line\n", ref.Name, position)
@@ -184,11 +188,11 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 		func(r commitqueue.Reclaimed) { logReclaim(log, r) },
 	)
 	if errors.Is(err, commitqueue.ErrChecksSkipped) && ctx.Err() == nil {
-		return commitWithoutChecks(ctx, worktree, gitArgs, env, log), 0
+		return commitWithoutChecks(ctx, q, ref, staged, gitArgs, env, log), done
 	}
 	if err != nil {
 		say(log, "[commit-queue] %s gave up waiting: %v\n", ref.Name, err)
-		return signalExitCode(ctx, 1), 0
+		return signalExitCode(ctx, 1), done
 	}
 	say(log, "[commit-slot] %s holds slot-%d from %s\n", ref.Name, slot.Number, time.Unix(0, slot.StartedAt).Format("15:04:05"))
 
@@ -196,7 +200,11 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 		say(log, "[commit-slot] %s handed slot-0 back; its checks run on %s\n", ref.Name, slot.Worker)
 	}
 
-	code := gitCommit(ctx, worktree, gitArgs, withTargetEnv(q, ref, slot, localOnly, withSkipEnv(q, ref, worktree, env, log), log), log)
+	endLeftCommits(q, log)
+	commitEnv := withTargetEnv(q, ref, slot, localOnly, withSkipEnv(q, ref, worktree, env, log), log)
+	started := func(pid int) func() { return recordCommit(q, ref, pid, log) }
+	staged.save(log)
+	code := gitCommit(ctx, worktree, gitArgs, commitEnv, started, log)
 
 	if _, err := q.Release(ref.Name, ref.Repo); err != nil {
 		say(log, "[commit-slot] %s could not release slot-%d: %v\n", ref.Name, slot.Number, err)
@@ -204,26 +212,29 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 		say(log, "[commit-slot] %s released slot-%d\n", ref.Name, slot.Number)
 	}
 	if ctx.Err() == nil {
-		return code, 0
+		if code != 0 && checksSkipAsked(q, ref) && staged.commitNotMade() {
+			return commitWithoutChecks(ctx, q, ref, staged, gitArgs, env, log), done
+		}
+		return code, done
 	}
-	requeueAt, err := q.TakeRequeue(ref)
+	asked, err := q.TakeRequeue(ref)
 	if err != nil {
 		say(log, "[run-commit] could not read the requeue request: %v\n", err)
-		return code, 0
+		return code, done
 	}
-	return code, requeueAt
+	return code, asked
 }
 
 // stopGrace is how long a stopped commit's processes get to exit after
-// SIGTERM before they are killed.
-var stopGrace = 10 * time.Second
+// SIGTERM before they are killed. An end-to-end suite stops its servers in it.
+var stopGrace = 20 * time.Second
 
-// gitCommit runs git commit with the extra environment in its own process
-// group. When ctx ends (the runner got SIGINT or SIGTERM, as from
-// `commit-queue stop`), it stops the whole group, hooks and checks
-// included: the commit process may never pass a signal on to them, and a
-// shell's background jobs ignore SIGINT.
-func gitCommit(ctx context.Context, worktree string, args, env []string, log io.Writer) int {
+// gitCommit runs git commit with the extra environment. When ctx ends (the
+// runner got SIGINT or SIGTERM, as from `commit-queue stop`), it ends the
+// commit, its hooks and its checks: the commit process may never pass a signal
+// on to them. started is told the commit's process id, and what it returns is called
+// when the commit is over.
+func gitCommit(ctx context.Context, worktree string, args, env []string, started func(pid int) func(), log io.Writer) int {
 	cmd := exec.Command("git", append([]string{"commit"}, args...)...)
 	cmd.Dir = worktree
 	cmd.Stdout = log
@@ -234,6 +245,7 @@ func gitCommit(ctx context.Context, worktree string, args, env []string, log io.
 		say(log, "[run-commit] start git commit: %v\n", err)
 		return 1
 	}
+	defer started(cmd.Process.Pid)()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	select {
@@ -246,26 +258,17 @@ func gitCommit(ctx context.Context, worktree string, args, env []string, log io.
 	}
 }
 
-// stopCommit sends the commit's process group SIGTERM, then SIGKILL to
-// whatever is left after stopGrace, and waits for the commit to exit. The
-// signal, not the commit, decides the run's exit code.
+// stopCommit ends the commit with every process under it, whatever process
+// group or session they are in: SIGTERM, then SIGKILL to what is left after
+// stopGrace. It waits for the commit to exit. The signal, not the commit,
+// decides the run's exit code.
 func stopCommit(cmd *exec.Cmd, done <-chan error, log io.Writer) {
-	if err := terminateGroup(cmd); err != nil {
-		_ = cmd.Process.Kill()
-	}
-	var err error
-	select {
-	case err = <-done:
-	case <-time.After(stopGrace):
-		say(log, "[run-commit] still running after %s; killing it\n", stopGrace)
-		_ = killGroup(cmd)
-		err = <-done
-	}
-	if err != nil {
+	proctree.End([]int{cmd.Process.Pid}, stopGrace)
+	// Anything started in the commit's group while it was ending.
+	_ = killGroup(cmd)
+	if err := <-done; err != nil {
 		say(log, "[run-commit] the stopped commit ended with: %v\n", err)
 	}
-	// Anything in the group that outlived the commit, such as a check's server.
-	_ = killGroup(cmd)
 }
 
 func exitCode(err error) int {
