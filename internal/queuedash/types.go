@@ -9,7 +9,8 @@ package queuedash
 
 import "github.com/milehighideas/claude-hooks/internal/workerpool"
 
-// StepResult is how a step ended, or "running".
+// StepResult is how a step ended, or "running". StepEnded is a step that is
+// over although its log never said how: its group or its run ended first.
 type StepResult string
 
 // Step results, as the pre-commit runner's icons map onto them.
@@ -19,6 +20,7 @@ const (
 	StepFailed  StepResult = "failed"
 	StepWarning StepResult = "warning"
 	StepSkipped StepResult = "skipped"
+	StepEnded   StepResult = "ended"
 )
 
 // RunState is where a run is in its life.

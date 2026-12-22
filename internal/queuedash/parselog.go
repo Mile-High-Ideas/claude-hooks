@@ -18,6 +18,7 @@ import (
 //	  ▶ 14:40:18 Changelog
 //	  ✅ Formatting (14:40:19, 1.1s)
 //	  ❌ Formatting (14:18:52, 524ms, lint-staged failed)
+//	  ✅ Convex check (12:20:55, 2.6s, 62 file(s))
 //	  ⚠️  SRP compliance (15:42:28, 6.2s, 453 warnings, 4589 files) (warning)
 //	📁 Reports will be written to: analysis-reports/<branch-slug>_<stamp>
 //	[feat/926-video-blur 07cf8f799] feat(videos): add tours
@@ -58,8 +59,12 @@ var (
 	reasonLine        = jsPattern(`^\s*ℹ (.+?) runs for: (.+)$`)
 	skippedStepLine   = jsPattern(`^\s*⏩ (.+?) skipped on request`)
 	stepStartLine     = jsPattern(`^\s*▶ (\d{2}:\d{2}:\d{2}) (.+?)\s*$`)
-	// The warning icon may or may not carry its emoji variation selector.
-	stepEndLine    = jsPattern(`^\s*(✅|❌|⚠\x{fe0f}?)\s+(.+?) \((\d{2}:\d{2}:\d{2}), ([^,)]+)(?:, ([^)]*))?\)(?:\s*\((\w+)\))?\s*$`)
+	// The icon, name and stamp make a finish line; whatever detail follows
+	// must not stop it from ending its step. The detail is free text that
+	// holds brackets ("62 file(s)") and, for an error of several lines, goes
+	// on past this line's end, without its closing bracket. The warning icon
+	// may or may not carry its emoji variation selector.
+	stepEndLine    = jsPattern(`^\s*(✅|❌|⚠\x{fe0f}?)\s+(.+?) \((\d{2}:\d{2}:\d{2}), ([^,)]+)(?:, (.*?))?(?:\)(?:\s*\((\w+)\))?)?\s*$`)
 	reportDirLine  = jsPattern(`Reports will be written to: analysis-reports/(.+)_\d{8}_\d{6}/?$`)
 	reportPathLine = jsPattern(`Reports will be written to: (\S.*?)/?$`)
 	commitLine     = jsPattern(`^\[(\S+) ([0-9a-f]{7,40})\] (.*)$`)

@@ -32,7 +32,8 @@ type History struct {
 
 // OpenHistory loads the history at path, creating its directory. A missing
 // file is an empty history; an undecodable line is skipped. Runs stored
-// before locations were recorded load as AssumedLocal (ResolveWhere).
+// before locations were recorded load as AssumedLocal (ResolveWhere), and a
+// step stored as still running loads as ended with its run.
 func OpenHistory(path string) (*History, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, fmt.Errorf("create history directory: %w", err)
@@ -54,6 +55,7 @@ func OpenHistory(path string) (*History, error) {
 		if len(line) == 0 || json.Unmarshal(line, &run) != nil || run.ID == "" {
 			continue
 		}
+		run.Steps = endStepsOfEndedRun(run.Steps, run.FinishedAt)
 		h.runs[run.ID] = ResolveWhere(run)
 		h.stored[run.ID] = append([]byte(nil), line...)
 	}

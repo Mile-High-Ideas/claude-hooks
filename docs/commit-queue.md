@@ -438,6 +438,7 @@ One page that refreshes every two seconds:
 - **Version:** the version the server was built as, next to the title; click it for the changelog. When another build has replaced the binary since the server started, it says so: restart the dashboard to run it.
 - **Running:** each commit step by step against typical times, with a timeline. Slots taken with `acquire` show too, though they have no log.
 - **Waiting:** the line in serving order, with position, repo and wait time. With a workers file, a target menu on each waiting run picks where its checks run (see "Targets and scheduling"). Drag rows, or use ↑ ↓, to reorder; drop one on a running commit to swap them; Cancel takes a run out of the line.
+- **Steps without a result:** a step whose log never says how it ended shows as ended (grey, no time) once its group or its run has ended, and is left out of the typical times. Checks run at the same time, so another check ending does not end it.
 - **Running cards:** Stop and Back in line (each asks for a second click), Pause / Resume (with a **paused** badge counting the time), and a skip button on each running or upcoming step.
 - **Recently finished:** results, time in slot, and whether the app test suites ran in parallel or one after another (`testConfig.parallel`).
 - **Why a suite runs:** each e2e suite's step says which of its paths the commit changed and how many files, such as "apps/mobile (6 files), packages/backend (9 files); 3 ignored" (see `ignore` in [pre-commit](pre-commit.md#end-to-end-tests)).
