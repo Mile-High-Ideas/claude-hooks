@@ -30,6 +30,7 @@ type Config struct {
 	GoTests                       GoTestsConfig                 `json:"goTests"`
 	NativeBuild                   NativeBuildConfig             `json:"nativeBuild"`
 	E2E                           E2EConfig                     `json:"e2eConfig"`
+	Oracles                       OraclesConfig                 `json:"oraclesConfig"`
 	Convex                        ConvexConfig                  `json:"convex"`
 	Build                         BuildConfig                   `json:"build"`
 	BundleCheck                   BundleCheckConfig             `json:"bundleCheckConfig"`
@@ -261,7 +262,10 @@ type Features struct {
 	// E2E runs end-to-end suites whose paths changed, one at a time across
 	// the machine (or up to e2eConfig.slots at once), each with a timeout.
 	// Configured via e2eConfig.
-	E2E                     bool `json:"e2e"`
+	E2E bool `json:"e2e"`
+	// Oracles runs oracle (property) test suites whose paths changed, as a
+	// check of their own apart from Tests. Configured via oraclesConfig.
+	Oracles                 bool `json:"oracles"`
 	DataLayerCheck          bool `json:"dataLayerCheck"`
 	MaestroValidation       bool `json:"maestroValidation"`
 	StubTestCheck           bool `json:"stubTestCheck"`
@@ -735,6 +739,11 @@ func loadConfig() (*Config, error) {
 	}
 	if err := validateSuiteStartAfter(config.E2E.Suites); err != nil {
 		return nil, err
+	}
+	if config.Features.Oracles {
+		if err := validateOracles(config.Oracles); err != nil {
+			return nil, err
+		}
 	}
 
 	applyDefaults(&config)

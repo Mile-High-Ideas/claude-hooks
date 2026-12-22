@@ -148,6 +148,7 @@ Run `pre-commit --list` to see all available checks. Currently supported:
 | `convexValidation`  | Convex functions compile (when enabled) — see [modes](#convex-validation-modes) |
 | `buildCheck`        | Build verification (when enabled)                     |
 | `e2e`               | End-to-end suites whose paths changed, one at a time, with a timeout — see [End-to-End Tests](#end-to-end-tests) |
+| `oracles`           | Oracle (property) test suites whose paths changed, as a check of their own — see [Oracles](#oracles) |
 | `nextImageCheck`    | Verify Next.js `public/` asset references resolve (static) |
 | `nextLinkCheck`     | Verify Next.js internal links resolve (static / crawl / both) |
 
@@ -959,6 +960,60 @@ in `e2eConfig`:
   runs only those suites, through the same lock, slots and pass cache, so a
   CI job on a self-hosted machine waits for local runs instead of colliding
   with them on shared ports. An unknown name is an error.
+
+### Oracles
+
+Runs oracle test suites: property tests that judge code against a law or a
+model instead of examples (TanStack Oracles, fast-check, anything with a
+command). They get a check of their own because they run under their own
+config, and a broken law should not read as a failed unit test. Turn it on
+with `features.oracles` and list the suites in `oraclesConfig`:
+
+```jsonc
+"features": { "oracles": true },
+"oraclesConfig": {
+  "suites": [
+    {
+      "name": "backend",
+      // Directories, or files by exact path: a staged file under or equal to one
+      // runs the suite; --all-files runs every suite.
+      "paths": ["packages/backend/", "bun.lockb"],
+      "dir": "packages/backend",
+      "command": "bun",
+      "args": ["run", "test:oracles"],
+      "env": { "ORACLE_SEED": "20261204" }, // over the global env
+      "timeoutSeconds": 300 // default 600
+    }
+  ]
+}
+```
+
+- **Pin the seed.** Property runners draw new random cases on each run unless
+  told otherwise, and then a commit can fail on a case that has nothing to do
+  with it. Set the runner's seed in `env` (`ORACLE_SEED` for TanStack
+  Oracles). Run the random campaigns somewhere that does not block commits.
+- **Keep them out of Tests.** `tests` runs each app's own test script, so the
+  oracle files must not match that runner's `include`.
+- **Steps.** The check is the `Oracles` line, and each suite has its own
+  `Oracles <suite>` line under it, in the output and on the commit-queue
+  dashboard. With no staged file under any suite's paths the `Oracles` line
+  says `skipped`. Suites run one after another; one failing does not stop the
+  next. A failure is never retried.
+- **Timeout.** Past `timeoutSeconds` the suite's whole process group is
+  killed, and the suite fails.
+- **Reports.** `<reportDir>/oracles/<suite>/fullreport.txt`, plus
+  `findings.txt` when the suite fails.
+- **Config errors.** With the feature on, no suites, a suite without `name`,
+  `paths` or `command`, or two suites with one name fail at config load, so
+  the check cannot pass by running nothing.
+- **Skipping.** There is no skip of its own, only what every check has:
+  `--skip oracles`, and `commit-queue skip <run> Oracles` or the step's skip
+  button on the dashboard, which end a running suite too.
+- **CI.** Run it as its own job with `--check oracles`, and add `oracles` to
+  the `--skip` list of the job that runs everything else.
+- **Rolling it out.** A `pre-commit` older than this check ignores the feature
+  and runs no oracles, but refuses `--skip oracles`. Update every machine's
+  binary before turning the feature on.
 
 ## Parallel Execution
 

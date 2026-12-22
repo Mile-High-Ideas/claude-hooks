@@ -90,6 +90,7 @@ var checkKeyToDisplay = map[string]string{
 	"goLint":                  "Go linting",
 	"nativeBuild":             "Native build",
 	"e2e":                     "End-to-end tests",
+	"oracles":                 oraclesStep,
 	"convexValidation":        "Convex validation",
 	"buildCheck":              "Build check",
 	"bundleCheck":             "Bundle check",
@@ -405,6 +406,7 @@ func printAvailableChecks() {
 	fmt.Println("  goLint             - Go linting (if enabled)")
 	fmt.Println("  nativeBuild        - Native app compilation check (iOS/Android)")
 	fmt.Println("  e2e                - End-to-end suites whose paths changed (e2eConfig.suites), one at a time or in slots")
+	fmt.Println("  oracles            - Oracle (property) test suites whose paths changed (oraclesConfig.suites)")
 	fmt.Println("  convexValidation   - Convex schema validation (if enabled)")
 	fmt.Println("  buildCheck         - Build verification (if enabled)")
 	fmt.Println("  bundleCheck        - Run app bundlers (e.g. expo export) without native compile")
@@ -642,6 +644,12 @@ func run() error {
 			}
 			printStatus("End-to-end tests", true, "")
 			return nil
+		})
+	}
+
+	if config.Features.Oracles {
+		asyncCheck(oraclesStep, "oracles", func() error {
+			return runOracles(os.Stdout, stagedFiles, allFiles, config.Oracles, config.Env)
 		})
 	}
 
@@ -1219,6 +1227,8 @@ func runSpecificCheck(name string, config *Config, files []string) error {
 		return checkNativeBuild(files, config.NativeBuild)
 	case "e2e":
 		return checkE2E(os.Stdout, files, allFiles, withNamedSuites(config.E2E, e2eSuites))
+	case "oracles":
+		return checkOracles(os.Stdout, files, allFiles, config.Oracles, config.Env)
 	case "convexValidation":
 		return checkConvex(config.Convex)
 	case "buildCheck":
