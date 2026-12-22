@@ -92,9 +92,11 @@ type ParsedLog struct {
 	SkippedOnRequest []string
 	// ChecksSkipped is true for a commit made without any check, on request.
 	ChecksSkipped bool
-	Steps         []ParsedStep
-	Commit        *CommitLine
-	LastLine      *string
+	// Reasons is why each suite runs, by step name.
+	Reasons  map[string]string
+	Steps    []ParsedStep
+	Commit   *CommitLine
+	LastLine *string
 }
 
 // RunStep is one step of a run with absolute times.
@@ -112,6 +114,9 @@ type RunStep struct {
 	// Where is where this check ran (Where.StepLocation); nil for derived
 	// steps and for runs that have not started.
 	Where *StepWhere `json:"where,omitempty"`
+	// Reason is why the step ran, for a suite whose log says so: which of its
+	// paths the commit changed.
+	Reason string `json:"reason,omitempty"`
 }
 
 // Run is one queued commit.
@@ -277,6 +282,8 @@ type PendingStep struct {
 	TypicalMs *float64 `json:"typicalMs"`
 	// Where is where the step will run, by the run's where.
 	Where *StepWhere `json:"where,omitempty"`
+	// Reason is why a suite will run, from the run's own config and files.
+	Reason string `json:"reason,omitempty"`
 }
 
 // RunningView is a running or abandoned run as the page shows it.

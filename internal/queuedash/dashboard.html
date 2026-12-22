@@ -248,6 +248,13 @@
           animation: none;
         }
       }
+      .step .reason {
+        display: block;
+        color: var(--muted);
+        font-size: 11.5px;
+        font-weight: 400;
+        white-space: normal;
+      }
       .held-why {
         font-size: 12px;
       }
@@ -1072,7 +1079,7 @@
             const cls = s.derived ? 'derived' : s.result;
             const shown =
               s.endedAt === null ? stop - s.startedAt : s.durationMs;
-            return `<div class="tl-row"><span class="tl-name" title="${esc(s.name)}">${stepWhereMark(run, s.where)}${esc(s.name)}</span>
+            return `<div class="tl-row"><span class="tl-name" title="${esc([s.name, reasonText(s)].filter(Boolean).join('\n'))}">${stepWhereMark(run, s.where)}${esc(s.name)}</span>
       <div class="tl-track"><span class="${esc(cls)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%"></span></div>
       <span class="num">${dur(shown)}</span>${stepReportButton(run, s.name) || '<span></span>'}</div>`;
           })
@@ -1229,6 +1236,16 @@
           aria-label="Skip ${esc(step)} in ${esc(run.name)}">skip</button>`;
       }
 
+      // Why a suite runs: which of its paths the commit changed, and how many
+      // files its config leaves out.
+      function reasonText(step) {
+        return step.reason ? `Runs for: ${step.reason}` : '';
+      }
+
+      function reasonNote(step) {
+        return step.reason ? `<span class="reason">${esc(step.reason)}</span>` : '';
+      }
+
       function stepGrid(run) {
         const ordered = [...run.steps].sort(
           (a, b) =>
@@ -1238,15 +1255,15 @@
         const items = ordered.map(
           (
             s,
-          ) => `<div class="step ${esc(s.result)}" title="${esc(s.note ?? '')}">
-      <i class="dot ${esc(s.result)}"></i><span class="label">${esc(s.name)}</span>
+          ) => `<div class="step ${esc(s.result)}" title="${esc([s.note, reasonText(s)].filter(Boolean).join('\n'))}">
+      <i class="dot ${esc(s.result)}"></i><span class="label">${esc(s.name)}${reasonNote(s)}</span>
       ${stepWhereMark(run, s.where)}
       ${s.result === 'running' ? skipControl(run, s.name, true) : ''}
       <span class="time">${esc(stepTime(s))}</span>${stepReportButton(run, s.name)}</div>`,
         );
         const pending = run.pending.map(
           (p) => `<div class="step pending">
-      <i class="dot pending"></i><span class="label">${esc(p.name)}</span>
+      <i class="dot pending"></i><span class="label" title="${esc(reasonText(p))}">${esc(p.name)}${reasonNote(p)}</span>
       ${stepWhereMark(run, p.where)}
       ${skipControl(run, p.name)}
       <span class="time">${p.typicalMs === null ? '' : '~' + dur(p.typicalMs)}</span></div>`,

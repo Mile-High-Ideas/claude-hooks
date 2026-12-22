@@ -159,6 +159,7 @@ func absoluteSteps(parsed ParsedLog, resolve clockResolverFunc) []RunStep {
 			DurationMs: durationMs,
 			Result:     step.Result,
 			Note:       step.Note,
+			Reason:     parsed.Reasons[step.Name],
 		})
 	}
 	return steps

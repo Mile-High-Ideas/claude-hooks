@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/milehighideas/claude-hooks/internal/checknames"
 	"github.com/milehighideas/claude-hooks/internal/proctree"
 )
 
@@ -23,6 +22,9 @@ import (
 type E2EConfig struct {
 	// Suites are the end-to-end suites; each runs when its paths change.
 	Suites []E2ESuite `json:"suites"`
+	// Ignore are patterns of files that never run a suite although they are
+	// under its paths, for every suite (checknames.SuiteFiles.Ignore).
+	Ignore []string `json:"ignore,omitempty"`
 	// LockFile serializes suites across every repo and worktree on the
 	// machine, since suites usually bind fixed ports. Defaults to
 	// ~/.local/state/claude-hooks/e2e.lock.
@@ -100,6 +102,9 @@ type E2ESuite struct {
 	// the directories, or equal to one of the files (a root package.json or
 	// lockfile, say), runs the suite. Every suite runs under --all-files.
 	Paths []string `json:"paths"`
+	// Ignore adds this suite's own patterns to the config's. Loading the
+	// config puts both here, so the suite's pass key covers them.
+	Ignore []string `json:"ignore,omitempty"`
 	// Dir is the working directory for Command, relative to the repo root.
 	Dir string `json:"dir"`
 	// Command and Args run the suite, e.g. "bunx" ["playwright", "test"].
@@ -144,7 +149,7 @@ func e2eSuitesToRun(files []string, suites []E2ESuite, all bool, goos string) []
 			selected = append(selected, suite)
 			continue
 		}
-		if slices.ContainsFunc(files, func(file string) bool { return checknames.PathsMatch(suite.Paths, file) }) {
+		if suite.files().Reason(files).Runs() {
 			selected = append(selected, suite)
 		}
 	}
@@ -181,6 +186,7 @@ func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 		return err
 	}
 	suites := e2eSuitesToRun(files, named, all, runtime.GOOS)
+	printE2EReasons(w, files, named, all, runtime.GOOS)
 	if len(suites) == 0 {
 		return nil
 	}

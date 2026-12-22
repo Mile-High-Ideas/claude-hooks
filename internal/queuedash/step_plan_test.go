@@ -92,3 +92,37 @@ func TestPendingStepsFollowTheRunsConfig(t *testing.T) {
 		t.Errorf("without a plan, want this repository's last steps, got %q", got)
 	}
 }
+
+func TestReadStepPlanSaysWhyASuiteRuns(t *testing.T) {
+	config := `{
+  "features": { "e2e": true },
+  "e2eConfig": { "ignore": ["*.test.*"], "suites": [
+    { "name": "portal", "paths": ["apps/portal/"] },
+    { "name": "mobile", "paths": ["apps/mobile/", "packages/backend/"], "ignore": [".changelog/"] }
+  ] }
+}`
+	staged := stagedFiles{known: true, files: []string{"apps/portal/a.test.tsx", "apps/mobile/a.ts", "apps/mobile/.changelog/x.txt", "packages/backend/b.ts"}}
+	plan := planFor(t, config, staged, false)
+	if got := strings.Join(plan.steps, "|"); got != "End-to-end tests|End-to-end tests mobile" {
+		t.Errorf("steps = %s, want mobile only", got)
+	}
+	if got, want := plan.reasonFor("End-to-end tests mobile"), "apps/mobile (1 file), packages/backend (1 file); 1 ignored"; got != want {
+		t.Errorf("reason %q, want %q", got, want)
+	}
+	if got := planFor(t, config, stagedFiles{}, false).reasonFor("End-to-end tests mobile"); got != "" {
+		t.Errorf("reason %q for files that could not be read", got)
+	}
+}
+
+func TestAStepShowsTheReasonItsLogGives(t *testing.T) {
+	log := ParseLog("  ℹ End-to-end tests portal does not run: no matching files\n" +
+		"  ℹ End-to-end tests mobile runs for: apps/mobile (6 files), packages/backend (9 files); 3 ignored\n" +
+		"  ▶ 09:13:22 End-to-end tests mobile\n")
+	steps := absoluteSteps(log, func(*string) *int64 { return nil })
+	if len(steps) != 1 || steps[0].Reason != "apps/mobile (6 files), packages/backend (9 files); 3 ignored" {
+		t.Errorf("steps = %+v", steps)
+	}
+	if startNewAttempt(&log); log.Reasons != nil {
+		t.Error("a requeued run kept its first attempt's reasons")
+	}
+}

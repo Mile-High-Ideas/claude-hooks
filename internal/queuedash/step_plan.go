@@ -21,6 +21,8 @@ type StepPlan struct {
 	// steps are the enabled checks, in the order they start, and the suites
 	// of e2e and oracles that the commit affects.
 	steps []string
+	// reasons says why the commit affects each of those suites, by step.
+	reasons map[string]string
 }
 
 // planConfig is the part of .pre-commit.json a plan reads.
@@ -32,12 +34,14 @@ type planConfig struct {
 
 type planSuites struct {
 	Suites []planSuite `json:"suites"`
+	Ignore []string    `json:"ignore"`
 }
 
 type planSuite struct {
-	Name  string   `json:"name"`
-	Paths []string `json:"paths"`
-	OS    []string `json:"os"`
+	Name   string   `json:"name"`
+	Paths  []string `json:"paths"`
+	Ignore []string `json:"ignore"`
+	OS     []string `json:"os"`
 }
 
 // ReadStepPlan plans a run in worktree that commits staged. remote runs may
@@ -48,8 +52,8 @@ func ReadStepPlan(worktree string, staged stagedFiles, remote bool) *StepPlan {
 	if err := jsonc.Unmarshal(filepath.Join(worktree, ".pre-commit.json"), &config); err != nil {
 		return nil
 	}
-	plan := &StepPlan{features: config.Features}
-	suites := map[string][]planSuite{"e2e": config.E2E.Suites, "oracles": config.Oracles.Suites}
+	plan := &StepPlan{features: config.Features, reasons: map[string]string{}}
+	suites := map[string]planSuites{"e2e": config.E2E, "oracles": config.Oracles}
 	for _, check := range checknames.All {
 		if !config.Features[check.Key] {
 			continue
@@ -60,10 +64,17 @@ func ReadStepPlan(worktree string, staged stagedFiles, remote bool) *StepPlan {
 			continue
 		}
 		var names []string
-		for _, suite := range all {
+		for _, suite := range all.Suites {
 			runsHere := remote || len(suite.OS) == 0 || slices.Contains(suite.OS, runtime.GOOS)
-			if runsHere && staged.affects(suite.Paths) {
-				names = append(names, check.Name+" "+suite.Name)
+			files := checknames.SuiteFiles{Paths: suite.Paths, Ignore: slices.Concat(all.Ignore, suite.Ignore)}
+			reason := files.Reason(staged.files)
+			if !runsHere || (staged.known && !reason.Runs()) {
+				continue
+			}
+			name := check.Name + " " + suite.Name
+			names = append(names, name)
+			if staged.known {
+				plan.reasons[name] = reason.String()
 			}
 		}
 		if len(names) > 0 {
@@ -71,6 +82,14 @@ func ReadStepPlan(worktree string, staged stagedFiles, remote bool) *StepPlan {
 		}
 	}
 	return plan
+}
+
+// reasonFor is why step will run, or "" when the plan does not know.
+func (p *StepPlan) reasonFor(step string) string {
+	if p == nil {
+		return ""
+	}
+	return p.reasons[step]
 }
 
 // rulesOut reports whether the plan says step will not run: its check is off,
@@ -103,12 +122,6 @@ func checkOf(step string) (checknames.Check, bool) {
 type stagedFiles struct {
 	files []string
 	known bool
-}
-
-func (s stagedFiles) affects(paths []string) bool {
-	return !s.known || slices.ContainsFunc(s.files, func(file string) bool {
-		return checknames.PathsMatch(paths, file)
-	})
 }
 
 // readStagedFiles lists what a commit in worktree has staged, as pre-commit

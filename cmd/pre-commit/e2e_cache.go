@@ -37,11 +37,36 @@ func e2ePassKey(suite E2ESuite, tree string) (string, error) {
 	hash := sha256.New()
 	hash.Write(config)
 	for _, path := range suite.Paths {
-		object, err := treeObject(tree, strings.TrimSuffix(path, "/"))
+		object, err := suiteContent(suite, tree, strings.TrimSuffix(path, "/"))
 		if err != nil {
 			return "", err
 		}
 		_, _ = fmt.Fprintf(hash, "\n%s=%s", path, object) // hash.Hash writes never fail
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// suiteContent identifies what tree holds under path, without the files the
+// suite ignores: a commit that changes only those must find the pass of the
+// commit before it. Without ignored files it is path's own object.
+func suiteContent(suite E2ESuite, tree, path string) (string, error) {
+	if len(suite.Ignore) == 0 {
+		return treeObject(tree, path)
+	}
+	output, err := exec.Command("git", "ls-tree", "-r", "-z", "--full-tree", tree, "--", path).Output()
+	if err != nil {
+		return "", fmt.Errorf("git ls-tree %s -- %s: %w", tree, path, err)
+	}
+	if len(output) == 0 {
+		return "-", nil
+	}
+	hash := sha256.New()
+	for _, entry := range strings.Split(strings.TrimSuffix(string(output), "\x00"), "\x00") {
+		// "<mode> <type> <object>\t<file>"
+		_, file, _ := strings.Cut(entry, "\t")
+		if _, ignored := suite.files().Match(file); !ignored {
+			_, _ = fmt.Fprintf(hash, "%s\x00", entry) // hash.Hash writes never fail
+		}
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
