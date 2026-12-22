@@ -80,6 +80,10 @@ type Ticket struct {
 	// machine's slots, which is also what a ticket written before targets
 	// existed means.
 	Scheduled bool `json:"scheduled,omitempty"`
+	// CanSkipChecks is whether the run's runner takes SkipChecks: a runner
+	// from before it, `acquire`, and a run whose checks already ran once
+	// (requeued) do not.
+	CanSkipChecks bool `json:"canSkipChecks,omitempty"`
 	// EnqueuedAt is when the ticket really joined, set once a reorder moves
 	// QueuedAt away from it. Zero means QueuedAt is still the arrival.
 	EnqueuedAt int64 `json:"enqueuedAt,omitempty"`
@@ -137,6 +141,9 @@ type Caller struct {
 	// repository whose hook takes COMMIT_QUEUE_TARGET. Otherwise it takes
 	// one of this machine's slots.
 	Scheduled bool
+	// CanSkipChecks lets SkipChecks take the caller out of the line:
+	// Acquire then returns ErrChecksSkipped instead of a slot.
+	CanSkipChecks bool
 }
 
 func (c Caller) slotPID() int {

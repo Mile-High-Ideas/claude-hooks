@@ -490,7 +490,7 @@ Enable/disable checks with boolean flags. Some checks support extended configura
 }
 ```
 
-- **global**: Single `.changelog/` directory at project root
+- **global**: Single `.changelog/` directory at project root, or the one `globalDir` names. A repository that uses [changie](https://changie.dev) sets it to `.changes/unreleased`; `.yaml` fragments count as well as `.txt`
 - **per-app**: Each app has its own `.changelog/`, with fallback to global for shared changes
 - **required**: Each affected app must have its own changelog (no global fallback)
 

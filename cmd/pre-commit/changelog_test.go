@@ -96,6 +96,12 @@ func TestCheckChangelog(t *testing.T) {
 			wantErr:         false,
 		},
 		{
+			name:            "changie fragment in a changie directory counts",
+			stagedFiles:     []string{"src/app.ts", ".changes/unreleased/20261222-Added.yaml"},
+			excludePatterns: []string{},
+			config:          ChangelogConfig{Mode: "global", GlobalDir: ".changes/unreleased"},
+		},
+		{
 			name:            "changelog file without .txt extension does not count",
 			stagedFiles:     []string{"src/app.ts", ".changelog/readme.md"},
 			excludePatterns: []string{},

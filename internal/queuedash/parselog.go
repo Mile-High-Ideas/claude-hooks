@@ -54,6 +54,7 @@ var (
 	slotHandedLine    = jsPattern(`^\[commit-slot\] (\S+) handed slot-(\d+) back; its checks run on (.+)$`)
 	requeuedLine      = jsPattern(`^\[run-commit\] requeued: back in line at #\d+$`)
 	skippingLine      = jsPattern(`^\[run-commit\] skipping on request: (.+)$`)
+	checksSkippedLine = jsPattern(`^\[run-commit\] all checks skipped on request: `)
 	skippedStepLine   = jsPattern(`^\s*⏩ (.+?) skipped on request`)
 	stepStartLine     = jsPattern(`^\s*▶ (\d{2}:\d{2}:\d{2}) (.+?)\s*$`)
 	// The warning icon may or may not carry its emoji variation selector.
@@ -133,6 +134,10 @@ func applyLine(log *ParsedLog, line string) {
 		for _, step := range strings.Split(m[1], ", ") {
 			addSkippedOnRequest(log, step)
 		}
+		return
+	}
+	if checksSkippedLine.MatchString(line) {
+		log.ChecksSkipped = true
 		return
 	}
 	if m := skippedStepLine.FindStringSubmatch(line); m != nil {

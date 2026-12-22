@@ -22,7 +22,8 @@ type Reclaimed struct {
 // or an error occurs. Callers are served strictly in arrival order. onWait,
 // if set, is called once with the caller's position (1 = next) when it has
 // to wait at all. onReclaim, if set, is called for each dead or stale entry
-// removed while waiting.
+// removed while waiting. A caller with CanSkipChecks whose checks someone
+// asked to skip leaves the line with ErrChecksSkipped.
 func (q *Queue) Acquire(ctx context.Context, c Caller, onWait func(position int), onReclaim func(Reclaimed)) (Slot, error) {
 	if c.Name == "" {
 		return Slot{}, fmt.Errorf("commitqueue: caller has no name")
@@ -77,6 +78,8 @@ func (q *Queue) enqueue(c Caller) (Ticket, []Reclaimed, error) {
 		PID:       c.waiterPID(),
 		QueuedAt:  now,
 		Scheduled: c.Scheduled,
+
+		CanSkipChecks: c.CanSkipChecks,
 	}
 	var reclaimed []Reclaimed
 	err := q.withLock(func() error {
@@ -117,6 +120,9 @@ func (q *Queue) tryGrant(t Ticket, c Caller) (*Slot, int, []Reclaimed, error) {
 		position = indexOfTicket(waiting, t.ID) + 1
 		if position == 0 {
 			return fmt.Errorf("commitqueue: ticket for %q disappeared", c.Name)
+		}
+		if skipped, err := q.takeChecksSkip(t); err != nil || skipped {
+			return errors.Join(err, skippedError(skipped))
 		}
 		free := freeSlotNumbers(held, q.slots)
 		slot := Slot{

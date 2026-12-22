@@ -65,6 +65,7 @@ func BuildRun(in RunInput) Run {
 		Failure:          failureOf(parsed, exitCode),
 		Requeues:         parsed.Requeues,
 		SkippedOnRequest: parsed.SkippedOnRequest,
+		ChecksSkipped:    parsed.ChecksSkipped,
 		Steps:            steps,
 		Where:            in.Where,
 	})

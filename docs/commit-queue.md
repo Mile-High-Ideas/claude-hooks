@@ -21,6 +21,9 @@ commit-queue wait
 commit-queue status
 commit-queue status --json
 
+# The version this binary was built as; status prints it too.
+commit-queue version
+
 # Hold a slot for work that is not one git commit, then free it.
 commit-queue acquire verify-12          # owner: the calling shell
 commit-queue acquire verify-12 --pid $$ # or any long-lived process
@@ -61,6 +64,7 @@ commit-queue requeue issue-12         # abort a running commit and put it back a
 commit-queue requeue issue-12 1       # ... or at any position; it reruns when served
 commit-queue swap issue-12 hotfix-3   # hotfix-3 takes issue-12's slot; issue-12 goes to #2
 commit-queue skip issue-12 "Tests mobile" "End-to-end tests"
+commit-queue skip issue-12 --all        # commit it now, without any checks
 commit-queue pause issue-12           # freeze a running commit's checks; it keeps its slot
 commit-queue resume issue-12          # let it go on from where it stopped
 ```
@@ -86,6 +90,16 @@ commit-queue resume issue-12          # let it go on from where it stopped
   leave half-written files staged. The CLI refuses an agent's shell
   (`CLAUDECODE` or `AI_AGENT` set), as `commit-queue require` does: skipping
   a check is the person's call.
+- **Skip all checks.** `commit-queue skip <name> --all`, or **Skip all
+  checks** on a waiting row of the dashboard (which asks for a second click),
+  commits what is staged at once with git's `--no-verify`, without waiting for
+  a slot. The run exits with git's own result, so `wait` prints `<name>: 0`
+  for a commit that was made, and the dashboard shows it as a success marked
+  **checks skipped**, in the history too. No check runs: nothing is formatted
+  or generated, and no e2e pass is recorded. Only a run still waiting for its
+  first turn can do it. A running one is refused, and so is one sent back to
+  the line, whose first try may have left half its formatting staged. An
+  agent's shell is refused, as with every skip.
 - **Skip e2e.** Every waiting run of a repo whose `.pre-commit.json` turns on
   `features.e2e` has a **Skip e2e** toggle (**Run e2e** takes it back), and `commit-queue run --skip-e2e <name> ...` asks the same
   from the start; an agent's shell is refused it, as with `skip`. It skips
@@ -367,6 +381,7 @@ commit-queue dashboard --once          # print the bottleneck summary and exit
 
 One page that refreshes every two seconds:
 
+- **Version:** the version the server was built as, next to the title; click it for the changelog. When another build has replaced the binary since the server started, it says so: restart the dashboard to run it.
 - **Running:** each commit step by step against typical times, with a timeline. Slots taken with `acquire` show too, though they have no log.
 - **Waiting:** the line in serving order, with position, repo and wait time. With a workers file, a target menu on each waiting run picks where its checks run (see "Targets and scheduling"). Drag rows, or use ↑ ↓, to reorder; drop one on a running commit to swap them; Cancel takes a run out of the line.
 - **Running cards:** Stop and Back in line (each asks for a second click), Pause / Resume (with a **paused** badge counting the time), and a skip button on each running or upcoming step.

@@ -32,6 +32,9 @@ type Dashboard struct {
 	now           func() time.Time
 	targets       func() []workerpool.Target
 	devices       func() (string, []WorkerDevice)
+	version       string
+	changelog     string
+	installed     func() string
 
 	mu       sync.Mutex
 	lastAt   time.Time
@@ -71,6 +74,7 @@ func (d *Dashboard) State(window int) (DashboardState, int, error) {
 	})
 	state.Targets = d.currentTargets()
 	state.Devices = d.currentDevices(scan.Slots)
+	state.Version = d.currentVersion()
 	return state, scan.Ingested, nil
 }
 
@@ -95,10 +99,12 @@ func (d *Dashboard) scan() (Scan, error) {
 // POST /api/runs/stop, /api/runs/requeue and /api/runs/swap, which stop a
 // run, send a running one back to the line, or give its slot to a waiter,
 // and POST /api/runs/skip, which asks a run to skip a step, and POST
-// /api/runs/pause, which pauses or resumes a running run, and POST
+// /api/runs/skip-checks, which commits a waiting run without its checks, and
+// POST /api/runs/pause, which pauses or resumes a running run, and POST
 // /api/runs/target, which picks where a waiting run's checks run. GET
 // /api/runs/reports?id=<run id> lists a run's analysis reports, and
-// /reports/<escaped run id>/<path> serves one of them.
+// /reports/<escaped run id>/<path> serves one of them. GET /api/changelog is
+// the running version's changelog.
 func (d *Dashboard) Handler() http.Handler {
 	page := withDefaultWindow(dashboardHTML, d.defaultWindow)
 	mux := http.NewServeMux()
@@ -120,12 +126,14 @@ func (d *Dashboard) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		_ = json.NewEncoder(w).Encode(state)
 	})
+	mux.HandleFunc("/api/changelog", d.handleChangelog)
 	mux.HandleFunc("/api/abandoned/remove", d.handleRemoveAbandoned)
 	mux.HandleFunc("/api/waiting/reorder", d.handleReorderWaiting)
 	mux.HandleFunc("/api/runs/stop", d.handleStopRun)
 	mux.HandleFunc("/api/runs/requeue", d.handleRequeueRun)
 	mux.HandleFunc("/api/runs/swap", d.handleSwapRuns)
 	mux.HandleFunc("/api/runs/skip", d.handleSkipStep)
+	mux.HandleFunc("/api/runs/skip-checks", d.handleSkipChecks)
 	mux.HandleFunc("/api/runs/pause", d.handlePauseRun)
 	mux.HandleFunc("/api/runs/target", d.handleSetTarget)
 	mux.HandleFunc("/api/runs/reports", d.handleListReports)

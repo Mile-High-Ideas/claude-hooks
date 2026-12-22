@@ -90,9 +90,11 @@ type ParsedLog struct {
 	// runner's "skipping on request" line and pre-commit's "skipped on
 	// request" lines.
 	SkippedOnRequest []string
-	Steps            []ParsedStep
-	Commit           *CommitLine
-	LastLine         *string
+	// ChecksSkipped is true for a commit made without any check, on request.
+	ChecksSkipped bool
+	Steps         []ParsedStep
+	Commit        *CommitLine
+	LastLine      *string
 }
 
 // RunStep is one step of a run with absolute times.
@@ -154,6 +156,9 @@ type Run struct {
 	// because someone asked (commit-queue skip, --skip-e2e, the dashboard).
 	// Unlike SkipRequested it outlives the run, in the history.
 	SkippedOnRequest []string `json:"skippedOnRequest,omitempty"`
+	// ChecksSkipped is true for a run someone let commit without any of its
+	// checks (commit-queue skip --all, or the dashboard).
+	ChecksSkipped bool `json:"checksSkipped,omitempty"`
 	// HasE2E is whether an unfinished run's pre-commit config has e2e suites
 	// (features.e2e), the runs the Skip e2e toggle is for.
 	HasE2E bool `json:"hasE2E,omitempty"`
@@ -312,6 +317,8 @@ type QueueTicket struct {
 	// Scheduled is whether the queue may send the run to any target: its
 	// repository's hook takes COMMIT_QUEUE_TARGET (commitQueue.targets).
 	Scheduled bool `json:"scheduled,omitempty"`
+	// CanSkipChecks is whether the run can still skip all its checks.
+	CanSkipChecks bool `json:"canSkipChecks,omitempty"`
 }
 
 // WaitingView is one waiter as the page shows it. Position 1 is next.
@@ -336,6 +343,8 @@ type WaitingView struct {
 	// Scheduled is whether the run can be sent to a target; the page offers
 	// the target menu only then (or to clear a pin already set).
 	Scheduled bool `json:"scheduled,omitempty"`
+	// CanSkipChecks is whether the page offers Skip all checks.
+	CanSkipChecks bool `json:"canSkipChecks,omitempty"`
 	// Where is where a requeued run's checks ran last time, if known.
 	Where    *Where `json:"where"`
 	QueuedAt int64  `json:"queuedAt"`
@@ -384,4 +393,6 @@ type DashboardState struct {
 	// Devices is each machine's slots in use, this machine first; empty
 	// without a workers file, when the page counts this machine's slots.
 	Devices []DeviceView `json:"devices"`
+	// Version is what the server was built as.
+	Version VersionView `json:"version"`
 }

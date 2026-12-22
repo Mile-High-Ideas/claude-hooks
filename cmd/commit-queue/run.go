@@ -169,7 +169,9 @@ const WhereFileEnv = "COMMIT_QUEUE_WHERE_FILE"
 func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, gitArgs, env []string, log io.Writer, moveTo int, localOnly bool) (int, int) {
 	ctx, stop := signalContext(sigs)
 	defer stop()
-	caller := commitqueue.Caller{Name: ref.Name, Repo: ref.Repo, Scheduled: !localOnly}
+	// A run sent back to the line may have staged half of what its checks
+	// rewrite, so only one whose checks never started can skip them all.
+	caller := commitqueue.Caller{Name: ref.Name, Repo: ref.Repo, Scheduled: !localOnly, CanSkipChecks: moveTo == 0}
 	slot, err := q.Acquire(ctx, caller,
 		func(position int) {
 			if moveTo > 0 && moveTo != position {
@@ -181,6 +183,9 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 		},
 		func(r commitqueue.Reclaimed) { logReclaim(log, r) },
 	)
+	if errors.Is(err, commitqueue.ErrChecksSkipped) && ctx.Err() == nil {
+		return commitWithoutChecks(ctx, worktree, gitArgs, env, log), 0
+	}
 	if err != nil {
 		say(log, "[commit-queue] %s gave up waiting: %v\n", ref.Name, err)
 		return signalExitCode(ctx, 1), 0

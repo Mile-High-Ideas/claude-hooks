@@ -20,11 +20,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0  # check-changelog.sh compares .changes/ with the tags
 
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: false  # No external deps → no go.sum → nothing to cache
 
+      # setup-go pins GOTOOLCHAIN=local; changie may need a newer Go than ours.
+      - name: Install changie
+        env:
+          GOTOOLCHAIN: auto
+        run: go install github.com/miniscruff/changie@v1.27.0
+
       - name: Run tests
         run: go test ./...
+
+      - name: Check the changelog
+        run: ./scripts/check-changelog.sh

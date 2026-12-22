@@ -27,6 +27,9 @@ type RunControl struct {
 	// milliseconds). Its pre-commit check freezes the processes of its
 	// running steps and starts no new step until the run is resumed.
 	PausedAt int64 `json:"pausedAt,omitempty"`
+	// SkipChecks makes a waiting run commit without any of its hooks, and
+	// without waiting for a slot (Queue.SkipChecks).
+	SkipChecks bool `json:"skipChecks,omitempty"`
 }
 
 // Paused reports whether the run was asked to pause.
@@ -71,18 +74,21 @@ func readControl(path string) (RunControl, error) {
 
 // UpdateControl changes ref's control under the queue lock.
 func (q *Queue) UpdateControl(ref RunRef, change func(*RunControl)) error {
-	return q.withLock(func() error {
-		path := q.ControlPath(ref)
-		ctl, err := readControl(path)
-		if err != nil {
-			return err
-		}
-		change(&ctl)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return fmt.Errorf("commitqueue: create control dir: %w", err)
-		}
-		return replaceJSON(path, ctl)
-	})
+	return q.withLock(func() error { return q.updateControlLocked(ref, change) })
+}
+
+// updateControlLocked is UpdateControl for a caller that holds the lock.
+func (q *Queue) updateControlLocked(ref RunRef, change func(*RunControl)) error {
+	path := q.ControlPath(ref)
+	ctl, err := readControl(path)
+	if err != nil {
+		return err
+	}
+	change(&ctl)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("commitqueue: create control dir: %w", err)
+	}
+	return replaceJSON(path, ctl)
 }
 
 // ClearControl removes ref's control file, as its runner does when the run

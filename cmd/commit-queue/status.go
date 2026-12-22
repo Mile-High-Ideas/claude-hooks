@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/milehighideas/claude-hooks/internal/buildinfo"
 	"github.com/milehighideas/claude-hooks/internal/commitqueue"
 	"github.com/milehighideas/claude-hooks/internal/queuedash"
 )
@@ -39,6 +40,7 @@ type statusTicket struct {
 
 // statusReport is what `commit-queue status` prints, as text or JSON.
 type statusReport struct {
+	Version string         `json:"version"`
 	Dir     string         `json:"dir"`
 	Slots   int            `json:"slots"`
 	Held    []statusSlot   `json:"held"`
@@ -49,6 +51,7 @@ type statusReport struct {
 // checks run.
 func buildStatusReport(dir string, snap commitqueue.Snapshot, whereOf whereLookup) statusReport {
 	report := statusReport{
+		Version: buildinfo.Version(),
 		Dir:     dir,
 		Slots:   snap.Slots,
 		Held:    make([]statusSlot, 0, len(snap.Held)),
@@ -74,7 +77,7 @@ func writeStatusJSON(out io.Writer, report statusReport) error {
 }
 
 // writeStatusText prints holders, then waiters in serving order, each line
-// ending with where its checks run.
+// ending with where its checks run, then this binary's version.
 func writeStatusText(out io.Writer, report statusReport, now time.Time) {
 	local, remote := 0, 0
 	for _, s := range report.Held {
@@ -95,6 +98,7 @@ func writeStatusText(out io.Writer, report statusReport, now time.Time) {
 	for i, t := range report.Waiting {
 		say(out, "  #%-5d %-28s %-24s waiting %s%s\n", i+1, t.Name, commitqueue.RepoLabel(t.Repo), roundDur(now.Sub(time.Unix(0, t.Arrived()))), whereTag(t.Where))
 	}
+	say(out, "%s%s\n", versionPrefix, report.Version)
 }
 
 // slotTag is "slot-1" for a numbered slot and "remote" for a run handed
