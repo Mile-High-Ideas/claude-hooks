@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'A run on a remote worker whose connection closes no longer leaves some of its processes behind, frozen: the run could end the watcher that was ending it'
+time: 2026-12-22T13:08:28.912-07:00
