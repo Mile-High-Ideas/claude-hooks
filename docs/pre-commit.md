@@ -445,6 +445,19 @@ Each app requires:
 - **testCommand** (optional): Custom test script name (default: `test`)
 - **nodeMemoryMB** (optional): Memory limit for Node.js processes
 - **typecheckFilter** (optional): Per-app typecheck overrides
+- **shared** (optional): A change to this app also counts as a change to `sharedPaths` (default: false)
+
+A file that belongs to an app is that app's change only, even when `sharedPaths` covers its folder. So registering a package other apps import, to run its own tests, would stop a change to it from running theirs. Set `shared` on it to get both:
+
+```json
+"apps": {
+  "web": { "path": "apps/web", "filter": "@myorg/web" },
+  "core": { "path": "packages/core", "filter": "@myorg/core", "shared": true }
+},
+"sharedPaths": ["packages/"]
+```
+
+If such a package has no release notes of its own, name the apps that do in `changelog.apps`: its changes then need a fragment from any of those, as other shared changes do.
 
 #### Features
 
