@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/milehighideas/claude-hooks/internal/checknames"
 )
 
 // CLI flags
@@ -78,38 +80,7 @@ func absStaged(files []string, projectRoot string) []string {
 // to the display name each check passes to printStatus. Keeping the mapping
 // central lets printStatus detect "this failing check is configured as a
 // warning" by display name without threading the key through every caller.
-var checkKeyToDisplay = map[string]string{
-	"lint":                    "Lint",
-	"typecheck":               "Typecheck",
-	"lintStaged":              "Formatting",
-	"consoleCheck":            "Console check",
-	"dataLayerCheck":          "Data layer check",
-	"nextImageCheck":          "Next image refs",
-	"nextLinkCheck":           "Next link check",
-	"changelog":               "Changelog",
-	"goLint":                  "Go linting",
-	"nativeBuild":             "Native build",
-	"e2e":                     "End-to-end tests",
-	"oracles":                 oraclesStep,
-	"convexValidation":        "Convex validation",
-	"buildCheck":              "Build check",
-	"bundleCheck":             "Bundle check",
-	"maestroValidation":       "Maestro validation",
-	"frontendStructure":       "Frontend structure",
-	"srp":                     "SRP compliance",
-	"testFiles":               "Test files",
-	"mockCheck":               "Mock check",
-	"vitestAssertions":        "Vitest assertions",
-	"testCoverage":            "Test coverage",
-	"testQuality":             "Test quality",
-	"stubTestCheck":           "Stub tests",
-	"missingTestsCheck":       "Missing tests",
-	"testSubstanceCheck":      "Test substance",
-	"redundantCreatedAtCheck": "Redundant createdAt",
-	"tiersGen":                "Tiers gen",
-	"linguiExtract":           "Lingui extract",
-	"tests":                   "Tests",
-}
+var checkKeyToDisplay = checknames.ByKey()
 
 // warningDisplayNames holds the set of display names whose failures should
 // render as ⚠️ (warning) rather than ❌. Populated from config.WarningChecks
@@ -165,6 +136,18 @@ func consumeStart(name string) (time.Time, bool) {
 		delete(checkStarts, name)
 	}
 	return start, ok
+}
+
+// finishStep prints name's status line if its check returned without one. Some
+// checks return early with nothing to look at, and their step would otherwise
+// read as still running on the queue dashboard until the commit ended.
+func finishStep(w io.Writer, name string, err error) {
+	checkStartsMu.Lock()
+	_, open := checkStarts[name]
+	checkStartsMu.Unlock()
+	if open {
+		printStatusTo(w, name, err == nil, "")
+	}
 }
 
 // formatCheckDuration trims durations to a readable form for status lines.
@@ -585,7 +568,9 @@ func run() error {
 			if !beginStep(os.Stdout, displayName) {
 				return
 			}
-			collectResult(configKey, fn())
+			err := fn()
+			finishStep(os.Stdout, displayName, err)
+			collectResult(configKey, err)
 		}()
 	}
 

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/milehighideas/claude-hooks/internal/checknames"
 )
 
 // E2EConfig configures the end-to-end test check.
@@ -141,24 +143,11 @@ func e2eSuitesToRun(files []string, suites []E2ESuite, all bool, goos string) []
 			selected = append(selected, suite)
 			continue
 		}
-		if slices.ContainsFunc(files, func(file string) bool { return pathsMatch(suite.Paths, file) }) {
+		if slices.ContainsFunc(files, func(file string) bool { return checknames.PathsMatch(suite.Paths, file) }) {
 			selected = append(selected, suite)
 		}
 	}
 	return selected
-}
-
-// pathsMatch reports whether file is one of paths or lies under one of
-// them. "apps/portal" and "apps/portal/" both mean the directory, and never
-// match "apps/portal-docs/...".
-func pathsMatch(paths []string, file string) bool {
-	for _, path := range paths {
-		dir := strings.TrimSuffix(path, "/")
-		if file == dir || strings.HasPrefix(file, dir+"/") {
-			return true
-		}
-	}
-	return false
 }
 
 // e2eStepName names a suite's step in the compact log. It starts with the

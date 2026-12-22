@@ -325,7 +325,8 @@ each waiter a target with a free slot:
 - A worker the dashboard's last probe found down takes no runs. The dashboard
   probes every 20 seconds and records the result in
   `<state>/workers-status.json`; a record older than three minutes, or none
-  at all, counts as reachable.
+  at all, counts as reachable. A worker that was answering is down only after
+  two missed probes in a row, each given 10 seconds.
 - Otherwise the line is first come, first served, as without targets.
 
 A run sent to a worker holds no slot on this machine: it is a remote hold, as
@@ -370,6 +371,7 @@ One page that refreshes every two seconds:
 - **Waiting:** the line in serving order, with position, repo and wait time. With a workers file, a target menu on each waiting run picks where its checks run (see "Targets and scheduling"). Drag rows, or use ↑ ↓, to reorder; drop one on a running commit to swap them; Cancel takes a run out of the line.
 - **Running cards:** Stop and Back in line (each asks for a second click), Pause / Resume (with a **paused** badge counting the time), and a skip button on each running or upcoming step.
 - **Recently finished:** results, time in slot, and whether the app test suites ran in parallel or one after another (`testConfig.parallel`).
+- **Upcoming steps:** a running commit's card lists the checks it has still to do. They come from the repository's newest finished run and from the run's own `.pre-commit.json`: a check its config turned off, and an e2e or oracle suite whose paths the commit does not touch, are left out, and a check that has never run is listed with no time estimate. Per-app steps (`Tests web`) come from the older run only.
 - **Reports:** every run whose pre-commit announced a report folder (`Reports will be written to: …`) gets a Reports button, on its running card and its row under Recently finished. It opens the run's `analysis-reports/<branch>_<stamp>/` folder grouped by check, checks that wrote `findings.txt` first: text shown inline (the last 1 MB of a long one, terminal colors stripped), screenshots and videos previewed, HTML reports in a sandboxed frame. Expanding a finished run lists the checks that wrote findings. Each step in a run's step list and timeline has its own report button once its report is written (red when it wrote findings), which opens the viewer on that step's report. While a run is still going the open viewer reloads its file list every few seconds, and a folder that is not there yet reads "Reports are still on their way from <runner>" (a remote run, whose reports its runner copies back) instead of "no longer exists", which is kept for finished runs. The folder is read where the run left it, so a removed worktree takes its reports with it.
 - **Bottlenecks:** p50/p95 per step over the last N runs, and slot time split by test mode.
 

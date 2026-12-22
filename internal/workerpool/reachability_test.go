@@ -52,3 +52,34 @@ func TestRecordedStatusesKeepHeldSlots(t *testing.T) {
 		t.Errorf("RecordedStatuses(missing) = %+v, want none", got)
 	}
 }
+
+func TestOneMissedProbeIsNotDown(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ReachabilityFile)
+	now := time.Unix(1_800_000_000, 0)
+	tower := worker("tower-ci", "linux", 2)
+	steps := []struct {
+		name   string
+		status Status
+		after  time.Duration
+		want   Recorded
+	}{
+		{"answers", up(tower, 1, 14, 1), 0, Recorded{Reachable: true, Held: 1}},
+		{"one miss keeps the last answer", down(tower), 20 * time.Second, Recorded{Reachable: true, Held: 1}},
+		{"a second miss is down", down(tower), 40 * time.Second, Recorded{}},
+		{"still down", down(tower), time.Minute, Recorded{}},
+		{"one answer is up again", up(tower, 0, 14, 1), 80 * time.Second, Recorded{Reachable: true}},
+		{"a miss long after the last answer is down", down(tower), 10 * time.Minute, Recorded{}},
+	}
+	for _, step := range steps {
+		at := now.Add(step.after)
+		if err := WriteReachability(path, []Status{step.status}, at); err != nil {
+			t.Fatal(err)
+		}
+		if got := RecordedStatuses(path, at)["tower-ci"]; got != step.want {
+			t.Errorf("%s: recorded %+v, want %+v", step.name, got, step.want)
+		}
+		if got := Unreachable(path, at)["tower-ci"]; got == step.want.Reachable {
+			t.Errorf("%s: unreachable = %v", step.name, got)
+		}
+	}
+}

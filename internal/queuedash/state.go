@@ -2,31 +2,46 @@ package queuedash
 
 import "sort"
 
-// PendingSteps returns the step names a running commit has not reached yet,
-// in the order the newest run in history with real steps ran them. The suite
-// picks checks by changed files, so this is an expectation, not a promise.
-// history is newest first.
+// PendingSteps returns the step names a running commit has not reached yet:
+// those of the repository's newest run in history with real steps, in its
+// order, less the ones the run's own config rules out, then the ones its
+// config adds that the older run did not have. The suite picks checks by
+// changed files, so this is an expectation, not a promise. history is newest
+// first.
 func PendingSteps(run Run, history []Run) []string {
-	reference, ok := newestWithRealSteps(history)
-	if !ok {
-		return []string{}
-	}
 	seen := make(map[string]bool, len(run.Steps))
 	for _, s := range run.Steps {
 		seen[s.Name] = true
 	}
 	pending := []string{}
-	for _, s := range reference.Steps {
-		if !s.Derived && !seen[s.Name] {
-			pending = append(pending, s.Name)
+	add := func(name string) {
+		if !seen[name] {
+			seen[name] = true
+			pending = append(pending, name)
+		}
+	}
+	if reference, ok := newestWithRealSteps(history, run.RepoKey); ok {
+		for _, s := range reference.Steps {
+			if !s.Derived && (run.Plan == nil || !run.Plan.rulesOut(s.Name)) {
+				add(s.Name)
+			}
+		}
+	}
+	if run.Plan != nil {
+		for _, name := range run.Plan.steps {
+			add(name)
 		}
 	}
 	return pending
 }
 
-// newestWithRealSteps finds the first run with a step that is not derived.
-func newestWithRealSteps(history []Run) (Run, bool) {
+// newestWithRealSteps finds the first run of the repository with a step that
+// is not derived: another repository's checks say nothing about this one's.
+func newestWithRealSteps(history []Run, repoKey string) (Run, bool) {
 	for _, h := range history {
+		if h.RepoKey != repoKey {
+			continue
+		}
 		for _, s := range h.Steps {
 			if !s.Derived {
 				return h, true

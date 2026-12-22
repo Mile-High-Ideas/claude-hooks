@@ -82,13 +82,17 @@ func poolDevices(stateDir string) func() (string, []queuedash.WorkerDevice) {
 // queue's scheduling.
 const reachabilityEvery = 20 * time.Second
 
+// reachabilityTimeout is how long a worker gets to answer that probe. Nobody
+// waits on it, and an ssh connection from a loaded Mac can take over 5s.
+const reachabilityTimeout = 10 * time.Second
+
 // probeWorkersForever records the workers' reachability in stateDir every
 // reachabilityEvery, until ctx ends. Without a workers file it does nothing.
 func probeWorkersForever(ctx context.Context, stateDir string, errOut io.Writer) {
 	path := filepath.Join(stateDir, workerpool.ReachabilityFile)
 	for {
 		if pool, err := workerpool.LoadPool(workerpool.DefaultPath()); err == nil && len(pool.Workers) > 0 {
-			statuses := workerpool.Probe(ctx, pool.Workers, 5*time.Second, probeShell)
+			statuses := workerpool.Probe(ctx, pool.Workers, reachabilityTimeout, probeShell)
 			if err := workerpool.WriteReachability(path, statuses, time.Now()); err != nil {
 				say(errOut, "commit-queue dashboard: %v\n", err)
 			}
