@@ -150,6 +150,17 @@ func finishStep(w io.Writer, name string, err error) {
 	}
 }
 
+// runStep runs fn as the step name, unless a skip of it was asked, and makes
+// sure the step ends with a status line whichever way fn returns.
+func runStep(w io.Writer, name string, fn func() error) error {
+	if !beginStep(w, name) {
+		return nil
+	}
+	err := fn()
+	finishStep(w, name, err)
+	return err
+}
+
 // formatCheckDuration trims durations to a readable form for status lines.
 // Sub-second runs render as "Nms"; anything longer collapses to one decimal
 // of seconds (or whole seconds past 10s) so the line stays compact.
@@ -503,9 +514,12 @@ func run() error {
 		}
 	}
 
-	if config.Features.TiersGen && !allFiles && beginStep(os.Stdout, "Tiers gen") {
+	if config.Features.TiersGen && !allFiles {
 		projectRoot, _ := os.Getwd()
-		if err := checkTiersGen(projectRoot, stagedFiles); err != nil {
+		err := runStep(os.Stdout, "Tiers gen", func() error {
+			return checkTiersGen(projectRoot, stagedFiles)
+		})
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "Tiers gen failed: %v\n", err)
 			return err
 		}
@@ -514,9 +528,12 @@ func run() error {
 	// linguiExtract: regenerates message catalogs (.po + compiled .ts) for any
 	// package whose staged source changed. Like tiersGen, must run before
 	// typecheck reads the regenerated output.
-	if config.Features.LinguiExtract && !allFiles && beginStep(os.Stdout, "Lingui extract") {
+	if config.Features.LinguiExtract && !allFiles {
 		projectRoot, _ := os.Getwd()
-		if err := checkLinguiExtract(projectRoot, stagedFiles); err != nil {
+		err := runStep(os.Stdout, "Lingui extract", func() error {
+			return checkLinguiExtract(projectRoot, stagedFiles)
+		})
+		if err != nil {
 			fmt.Fprintf(os.Stderr, "Lingui extract failed: %v\n", err)
 			return err
 		}
@@ -569,12 +586,7 @@ func run() error {
 			if configKey == "e2e" {
 				waitForE2EStart(os.Stdout, signals, e2eStartAfter(config))
 			}
-			if !beginStep(os.Stdout, displayName) {
-				return
-			}
-			err := fn()
-			finishStep(os.Stdout, displayName, err)
-			collectResult(configKey, err)
+			collectResult(configKey, runStep(os.Stdout, displayName, fn))
 		}()
 	}
 

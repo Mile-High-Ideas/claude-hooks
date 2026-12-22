@@ -351,3 +351,41 @@ func TestParseLogRecordsStepsSkippedOnRequest(t *testing.T) {
 		t.Errorf("a requeue should forget the cut-short attempt's skips: %v", log.SkippedOnRequest)
 	}
 }
+
+// Every detail pre-commit prints after a step's time has to end the step,
+// whatever brackets it holds: a step whose finish line is missed counts on.
+func TestParseLogEndsAStepWhateverItsDetail(t *testing.T) {
+	cases := []struct {
+		name       string
+		step       string
+		line       string
+		wantMs     int64
+		wantResult StepResult
+		wantNote   string
+	}{
+		{"count of files", "Convex check", "  ✅ Convex check (12:20:55, 2.6s, 62 file(s))", 2600, StepPassed, "62 file(s)"},
+		{"count of violations", "Convex check", "  ❌ Convex check (12:20:55, 2.6s, 3 violation(s))", 2600, StepFailed, "3 violation(s)"},
+		{"brackets inside the detail", "Go tests", "  ❌ Go tests (12:20:55, 12s, 2 target(s) failed)", 12_000, StepFailed, "2 target(s) failed"},
+		{"several counts", "Test substance", "  ❌ Test substance (12:20:55, 1.3s, mobile 1 file(s), portal 2 file(s))", 1300, StepFailed, "mobile 1 file(s), portal 2 file(s)"},
+		{"warning check with a count", "Convex check", "  ⚠️  Convex check (12:20:55, 2.6s, 3 violation(s)) (warning)", 2600, StepWarning, "3 violation(s), warning"},
+		{"sentence with brackets", "Convex check", `  ⚠️  Convex check (12:20:55, 1ms, list its rules as "@x/<rule>" (e.g. "@x/ids")) (warning)`, 1, StepWarning, `list its rules as "@x/<rule>" (e.g. "@x/ids"), warning`},
+		{"first line of a longer error", "Stub tests", "  ❌ Stub tests (12:20:55, 4ms, read config (stubs):", 4, StepFailed, "read config (stubs):"},
+		{"plain detail", "Lint", "  ✅ Lint (12:20:55, 13s, 3 apps)", 13_000, StepPassed, "3 apps"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			log := ParseLog("  ▶ 12:20:52 " + tc.step + "\n" + tc.line + "\n")
+			want := []ParsedStep{{
+				Name:       tc.step,
+				StartClock: stringPtr("12:20:52"),
+				EndClock:   stringPtr("12:20:55"),
+				DurationMs: i64(tc.wantMs),
+				Result:     tc.wantResult,
+				Note:       stringPtr(tc.wantNote),
+			}}
+			if !reflect.DeepEqual(log.Steps, want) {
+				t.Errorf("Steps = %+v, want %+v (note %s)", log.Steps, want, strOrNil(log.Steps[0].Note))
+			}
+		})
+	}
+}

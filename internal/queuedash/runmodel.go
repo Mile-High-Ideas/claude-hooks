@@ -41,13 +41,16 @@ func BuildRun(in RunInput) Run {
 		code := in.Exit.Code
 		exitCode = &code
 	}
-	steps := withDerivedSteps(absoluteSteps(parsed, resolve), slotAcquiredAt, finishedAt, exitCode)
+	state := stateOf(parsed, in)
+	steps := endStepsOfEndedGroups(absoluteSteps(parsed, resolve))
+	steps = withDerivedSteps(steps, slotAcquiredAt, finishedAt, exitCode)
+	steps = endStepsOfEndedRun(steps, runEndedAt(state, finishedAt, in.LogMtimeMs))
 	return ResolveWhere(Run{
 		ID:               runID(in, firstSet(slotAcquiredAt, queuedAt, finishedAt, &in.LogMtimeMs)),
 		Name:             in.Name,
 		RepoKey:          in.RepoKey,
 		Repo:             in.Repo,
-		State:            stateOf(parsed, in),
+		State:            state,
 		Branch:           firstString(parsed.Branch, parsed.ReportSlug),
 		Worktree:         parsed.Worktree,
 		ReportDir:        reportDirOf(parsed),

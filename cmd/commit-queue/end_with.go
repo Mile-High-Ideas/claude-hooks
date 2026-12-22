@@ -3,7 +3,9 @@ package main
 import (
 	"io"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 
 	"github.com/milehighideas/claude-hooks/internal/commitqueue"
 	"github.com/milehighideas/claude-hooks/internal/proctree"
@@ -40,6 +42,10 @@ func workerEndWith(args []string, errOut io.Writer) int {
 	if same, err := process.running(); err == nil && !same {
 		return 0
 	}
+	// The run ends its watcher when it exits (worker_release_slot), which here
+	// is while the rest of it is still frozen or yet to end. Dying now would
+	// leave those processes behind, frozen for good.
+	signal.Ignore(syscall.SIGTERM, syscall.SIGHUP)
 	proctree.End([]int{pid}, stopGrace)
 	return 0
 }
