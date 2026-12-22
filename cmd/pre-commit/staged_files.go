@@ -151,7 +151,8 @@ func narrowToAddedFiles(stagedFiles []string, projectRoot string) ([]string, err
 // categorizeFiles separates files into app-specific groups and detects shared path changes
 // Returns:
 //   - appFiles: map of app name to files belonging to that app
-//   - sharedChanged: true if any file matches a shared path
+//   - sharedChanged: true if any file matches a shared path, or belongs to an
+//     app marked shared
 func categorizeFiles(files []string, apps map[string]AppConfig, sharedPaths []string) (appFiles map[string][]string, sharedChanged bool) {
 	appFiles = make(map[string][]string)
 
@@ -163,6 +164,7 @@ func categorizeFiles(files []string, apps map[string]AppConfig, sharedPaths []st
 			if strings.HasPrefix(file, appConfig.Path+"/") {
 				appFiles[appName] = append(appFiles[appName], file)
 				categorized = true
+				sharedChanged = sharedChanged || appConfig.Shared
 				break
 			}
 		}

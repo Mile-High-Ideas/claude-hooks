@@ -273,3 +273,64 @@ func TestCategorizeFiles(t *testing.T) {
 		})
 	}
 }
+
+// An app other apps import can run its own checks and still count as shared.
+func TestCategorizeFilesSharedApp(t *testing.T) {
+	const file = "packages/core/src/index.ts"
+	tests := []struct {
+		name        string
+		shared      bool
+		files       []string
+		sharedPaths []string
+		wantShared  bool
+	}{
+		{"off by default, a change stays the app's own", false, []string{file}, []string{"packages/"}, false},
+		{"a change to a shared app is a shared change too", true, []string{file}, []string{"packages/"}, true},
+		{"whether or not sharedPaths covers it", true, []string{file}, nil, true},
+		{"beside another app's files", true, []string{"apps/web/a.ts", file}, nil, true},
+		{"but not a change to another app", true, []string{"apps/web/a.ts"}, []string{"packages/"}, false},
+		{"nor to a folder with a longer name", true, []string{"packages/core-tools/a.ts"}, nil, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			apps := map[string]AppConfig{
+				"web":  {Path: "apps/web"},
+				"core": {Path: "packages/core", Shared: tt.shared},
+			}
+			appFiles, shared := categorizeFiles(tt.files, apps, tt.sharedPaths)
+			if shared != tt.wantShared {
+				t.Errorf("shared = %v, want %v", shared, tt.wantShared)
+			}
+			for _, f := range tt.files {
+				if f == file && !reflect.DeepEqual(appFiles["core"], []string{file}) {
+					t.Errorf("the app's own files = %v, want %s among them", appFiles["core"], file)
+				}
+			}
+		})
+	}
+}
+
+// With affectedOnly, a shared app's change runs its suite and every other
+// app's, as a change under sharedPaths does; without the option, only its own.
+func TestSharedAppRunsEveryAppsTests(t *testing.T) {
+	for _, shared := range []bool{false, true} {
+		apps := map[string]AppConfig{
+			"web":  {Path: "apps/web"},
+			"core": {Path: "packages/core", Shared: shared},
+		}
+		appFiles, sharedChanged := categorizeFiles([]string{"packages/core/a.ts"}, apps, []string{"packages/"})
+		runOnShared := true
+		got := determineAppsToTest(TestRunContext{
+			AllApps:       apps,
+			AffectedApps:  appFiles,
+			SharedChanged: sharedChanged,
+			GlobalEnabled: true,
+			Config:        TestConfig{AffectedOnly: true, RunOnSharedChanges: &runOnShared},
+		})
+		_, core := got["core"]
+		_, web := got["web"]
+		if !core || web != shared {
+			t.Errorf("shared %v: runs core %v and web %v, want true and %v", shared, core, web, shared)
+		}
+	}
+}

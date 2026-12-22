@@ -299,6 +299,7 @@ type AppConfig struct {
 	TypecheckFilter *TypecheckFilter `json:"typecheckFilter,omitempty"` // Per-app override for typecheck settings
 	SkipLint        bool             `json:"skipLint,omitempty"`        // Skip lint for this app (typecheck still runs)
 	SkipTypecheck   bool             `json:"skipTypecheck,omitempty"`   // Skip typecheck for this app (lint still runs)
+	Shared          bool             `json:"shared,omitempty"`          // A change to this app also counts as a change to sharedPaths
 }
 
 // TypecheckFilter configures which TypeScript errors to filter out

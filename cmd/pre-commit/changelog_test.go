@@ -330,3 +330,33 @@ func TestGetChangelogApps(t *testing.T) {
 		})
 	}
 }
+
+// changelog.apps leaves an app without fragments of its own: its changes need
+// one from any listed app, as a change outside every app does.
+func TestChangelogAppsLeavesOutAnApp(t *testing.T) {
+	apps := map[string]AppConfig{
+		"web":  {Path: "apps/web"},
+		"core": {Path: "packages/core", Shared: true},
+	}
+	const core, web = "packages/core/a.ts", "apps/web/a.ts"
+	const webFragment = "apps/web/.changelog/a.txt"
+	tests := []struct {
+		name    string
+		listed  []string
+		staged  []string
+		wantErr bool
+	}{
+		{"every app by default, so it needs its own", nil, []string{core, webFragment}, true},
+		{"left out, a listed app's fragment is enough", []string{"web"}, []string{core, webFragment}, false},
+		{"left out, but some fragment is needed", []string{"web"}, []string{core}, true},
+		{"left out, beside a listed app's change", []string{"web"}, []string{core, web, webFragment}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := checkChangelog(tt.staged, nil, ChangelogConfig{Mode: "required", Apps: tt.listed}, apps)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("checkChangelog() = %v, want an error: %v", err, tt.wantErr)
+			}
+		})
+	}
+}
