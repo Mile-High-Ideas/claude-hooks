@@ -3,19 +3,102 @@ name: Auto Release
 on:
   push:
     branches: [main]
-    paths: ['cmd/**', 'justfile', 'go.mod', 'go.sum', '.github/workflows/**']
+    paths: ['cmd/**', 'internal/**', 'changelog.go', 'justfile', 'go.mod', 'go.sum', '.github/workflows/**']
 
 permissions:
   contents: write
 
+# One release at a time: two at once picked the same tag, or published out of
+# order (v0.20261015.6 before .5). A queued run releases whatever main holds
+# when it starts, so merges that pile up go out together.
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
 jobs:
+  # Picks the version and writes its changelog. The other jobs build from the
+  # same commit plus these files, so the version, the binaries (which embed
+  # CHANGELOG.md) and the tagged commit agree. Nothing is pushed yet.
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+    steps:
+      # main's tip, not the pushed commit: an earlier run may have pushed its
+      # changelog commit since.
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # setup-go pins GOTOOLCHAIN=local; changie may need a newer Go than ours.
+      - name: Install changie
+        env:
+          GOTOOLCHAIN: auto
+        run: go install github.com/miniscruff/changie@v1.27.0
+
+      # Computed but NOT created here. Creating the tag before the release
+      # exists means a failed release leaves an orphan tag behind, and the
+      # loop below then skips it — so a re-run mints a brand new release
+      # instead of retrying the failed one. See #5.
+      - name: Compute next version
+        id: version
+        run: |
+          released="$(git tag --points-at HEAD --list 'v0.*')"
+          if [ -n "$released" ]; then
+            echo "::notice::main is already released as $released"
+            exit 0
+          fi
+          DATE="$(date -u +%Y%m%d)"
+          N=1
+          while [ -n "$(git ls-remote --tags origin "refs/tags/v0.${DATE}.${N}")" ]; do
+            N=$((N + 1))
+          done
+          echo "version=v0.${DATE}.${N}" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Write the changelog
+        if: steps.version.outputs.version != ''
+        run: ./scripts/prepare-release.sh "${{ steps.version.outputs.version }}"
+
+      - uses: actions/upload-artifact@v7
+        if: steps.version.outputs.version != ''
+        with:
+          name: changelog
+          path: |
+            CHANGELOG.md
+            .changes
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
   # darwin needs the Apple SDK, which only a macOS host has, so it cannot join
   # the zig cross-compile below. macos-latest is Apple Silicon: it builds arm64
   # natively and amd64 with clang -arch x86_64 against the same SDK.
   darwin:
+    needs: prepare
+    if: needs.prepare.outputs.version != ''
     runs-on: macos-latest
+    env:
+      CLAUDE_HOOKS_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+
+      # Replaces the files, so the batched fragments are gone too.
+      - name: Clear the old changelog
+        run: rm -rf .changes CHANGELOG.md
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: changelog
 
       - uses: actions/setup-go@v6
         with:
@@ -36,15 +119,35 @@ jobs:
           retention-days: 1
 
   release:
-    needs: darwin
+    needs: [prepare, darwin]
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.prepare.outputs.version }}
+      CLAUDE_HOOKS_VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          fetch-depth: 0  # push-release.sh may have to merge a newer main
+
+      # Replaces the files, so the batched fragments are gone too.
+      - name: Clear the old changelog
+        run: rm -rf .changes CHANGELOG.md
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: changelog
 
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: false  # No external deps → no go.sum → nothing to cache
+
+      # setup-go pins GOTOOLCHAIN=local; changie may need a newer Go than ours.
+      - name: Install changie
+        env:
+          GOTOOLCHAIN: auto
+        run: go install github.com/miniscruff/changie@v1.27.0
 
       - name: Run tests
         run: go test ./...
@@ -68,31 +171,17 @@ jobs:
           name: darwin-archives
           path: bin
 
-      # Computed but NOT created here. Creating the tag before the release
-      # exists means a failed release leaves an orphan tag behind, and the
-      # loop below then skips it — so a re-run mints a brand new release
-      # instead of retrying the failed one. See #5.
-      - name: Compute next tag
-        run: |
-          DATE="$(date -u +%Y%m%d)"
-          N=1
-          while git ls-remote --tags origin "refs/tags/v0.${DATE}.${N}" 2>/dev/null | grep -q .; do
-            N=$((N + 1))
-          done
-          echo "TAG=v0.${DATE}.${N}" >> "$GITHUB_ENV"
-
       - name: Create release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
 
-          # --target creates the tag as part of creating the release, so the
-          # two cannot get out of step.
+          # A draft has no tag yet; push-release.sh creates it below.
           gh release create "$TAG" \
-            --target "$GITHUB_SHA" \
+            --target main \
             --title "$TAG" \
-            --generate-notes \
+            --notes-file ".changes/$TAG.md" \
             --draft
 
           # One archive at a time. Uploading them all concurrently is what
@@ -120,15 +209,34 @@ jobs:
             done
           done
 
+          # The binary that runs must say it is this release.
+          test "$(bin/linux-amd64/commit-queue version)" = "commit-queue $TAG"
+
+          # Everything is built, tested and uploaded: put the changelog commit
+          # and its tag on main. A push made with GITHUB_TOKEN starts no
+          # workflow, so this does not release again.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ./scripts/push-release.sh "$TAG"
+
           # Publish only once every asset is actually present. A half-populated
           # release must never become the one consumers download.
-          gh release edit "$TAG" --draft=false --latest
+          for attempt in 1 2 3; do
+            gh release edit "$TAG" --draft=false --latest && exit 0
+            sleep $((attempt * 20))
+          done
+          echo "::error::$TAG is tagged and its draft release is complete, but publishing it failed. Publish the draft by hand."
+          exit 1
 
       # Leave nothing behind. Without this a failed upload strands a draft
-      # release and its tag, and the next run picks the next number rather
-      # than retrying this one.
+      # release. Once the tag is on main the draft is kept, to be published.
       - name: Remove failed release
-        if: failure() && env.TAG != ''
+        if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release delete "$TAG" --cleanup-tag --yes || true
+        run: |
+          if [ -n "$(git ls-remote --tags origin "refs/tags/$TAG")" ]; then
+            echo "::warning::$TAG is on main; keeping its draft release to be published by hand"
+          else
+            gh release delete "$TAG" --yes || true
+          fi

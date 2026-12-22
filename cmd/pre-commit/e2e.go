@@ -15,13 +15,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/milehighideas/claude-hooks/internal/checknames"
+	"github.com/milehighideas/claude-hooks/internal/proctree"
 )
 
 // E2EConfig configures the end-to-end test check.
 type E2EConfig struct {
 	// Suites are the end-to-end suites; each runs when its paths change.
 	Suites []E2ESuite `json:"suites"`
+	// Ignore are patterns of files that never run a suite although they are
+	// under its paths, for every suite (checknames.SuiteFiles.Ignore).
+	Ignore []string `json:"ignore,omitempty"`
 	// LockFile serializes suites across every repo and worktree on the
 	// machine, since suites usually bind fixed ports. Defaults to
 	// ~/.local/state/claude-hooks/e2e.lock.
@@ -99,6 +102,9 @@ type E2ESuite struct {
 	// the directories, or equal to one of the files (a root package.json or
 	// lockfile, say), runs the suite. Every suite runs under --all-files.
 	Paths []string `json:"paths"`
+	// Ignore adds this suite's own patterns to the config's. Loading the
+	// config puts both here, so the suite's pass key covers them.
+	Ignore []string `json:"ignore,omitempty"`
 	// Dir is the working directory for Command, relative to the repo root.
 	Dir string `json:"dir"`
 	// Command and Args run the suite, e.g. "bunx" ["playwright", "test"].
@@ -143,7 +149,7 @@ func e2eSuitesToRun(files []string, suites []E2ESuite, all bool, goos string) []
 			selected = append(selected, suite)
 			continue
 		}
-		if slices.ContainsFunc(files, func(file string) bool { return checknames.PathsMatch(suite.Paths, file) }) {
+		if suite.files().Reason(files).Runs() {
 			selected = append(selected, suite)
 		}
 	}
@@ -180,6 +186,7 @@ func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 		return err
 	}
 	suites := e2eSuitesToRun(files, named, all, runtime.GOOS)
+	printE2EReasons(w, files, named, all, runtime.GOOS)
 	if len(suites) == 0 {
 		return nil
 	}
@@ -448,11 +455,15 @@ func withEnv(env, extra map[string]string) map[string]string {
 	return merged
 }
 
+// timeoutGrace is how long a timed-out suite gets to stop its servers.
+const timeoutGrace = 10 * time.Second
+
 // runWithTimeout runs a command in dir with extra env, capturing its output.
-// Past the timeout it kills the command's whole process group, so servers the
-// command started (a dev server, a database) do not outlive it.
+// Past the timeout it ends the command with everything it started, so servers
+// (a dev server, a database) do not outlive it: SIGTERM first, then SIGKILL
+// after timeoutGrace.
 //
-// When step is set, the group is tracked under it, so a skip that arrives
+// When step is set, the command is tracked under it, so a skip that arrives
 // while it runs ends it and returns errStepSkipped.
 func runWithTimeout(step, dir string, env map[string]string, timeout time.Duration, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
@@ -471,12 +482,11 @@ func runWithTimeout(step, dir string, env map[string]string, timeout time.Durati
 	cmd.Stderr = &output
 	startInOwnProcessGroup(cmd)
 
-	if err := cmd.Start(); err != nil {
+	untrack, err := steps.start(step, cmd)
+	if err != nil {
 		return "", fmt.Errorf("start %s: %w", name, err)
 	}
-	if step != "" {
-		defer steps.track(step, cmd)()
-	}
+	defer untrack()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
 	finished := make(chan struct{})
@@ -484,14 +494,17 @@ func runWithTimeout(step, dir string, env map[string]string, timeout time.Durati
 
 	select {
 	case err := <-done:
+		// A helper of a server the suite closed may still run, one more after
+		// every run.
+		proctree.EndGroup(cmd.Process.Pid, timeoutGrace)
 		if step != "" && steps.wasSkipped(step) {
 			return stripANSI(output.String()), errStepSkipped
 		}
 		return stripANSI(output.String()), err
 	case <-pauseAwareTimeout(finished, timeout):
-		killErr := killProcessGroup(cmd)
+		proctree.End([]int{cmd.Process.Pid}, timeoutGrace)
 		waitErr := <-done
-		return stripANSI(output.String()), fmt.Errorf("timed out after %s (%w)", timeout, errors.Join(killErr, waitErr))
+		return stripANSI(output.String()), fmt.Errorf("timed out after %s (%w)", timeout, waitErr)
 	}
 }
 

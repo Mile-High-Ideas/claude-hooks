@@ -490,7 +490,7 @@ Enable/disable checks with boolean flags. Some checks support extended configura
 }
 ```
 
-- **global**: Single `.changelog/` directory at project root
+- **global**: Single `.changelog/` directory at project root, or the one `globalDir` names. A repository that uses [changie](https://changie.dev) sets it to `.changes/unreleased`; `.yaml` fragments count as well as `.txt`
 - **per-app**: Each app has its own `.changelog/`, with fallback to global for shared changes
 - **required**: Each affected app must have its own changelog (no global fallback)
 
@@ -867,6 +867,8 @@ in `e2eConfig`:
 ```jsonc
 "features": { "e2e": true },
 "e2eConfig": {
+  // Files under a suite's paths that do not run it. Default: none.
+  "ignore": [".changelog/", "*.md", "*.test.*"],
   "suites": [
     {
       "name": "portal",
@@ -942,6 +944,20 @@ in `e2eConfig`:
   A named suite that is not running in this invocation (not affected, another
   OS, outside `--e2e-suites`) is not waited for. The log says
   `⏸ End-to-end tests <suite> starts after: ...`.
+- **Ignored files.** `ignore` lists files that do not run a suite although they
+  are under its `paths`, such as release notes, docs and unit tests. The list in
+  `e2eConfig` applies to every suite, and a suite's own `ignore` adds to it. A
+  pattern without a slash is a file name in any directory (`*.md`), `name/` is a
+  directory of that name anywhere, and one with a slash inside is a path from
+  the repository's root (`packages/api/docs/`, `docs/*.txt`); `**` is not
+  supported. A file that `paths` lists by its own path always counts, so list
+  one there if the suite reads it. Never ignore the suite's own specs or flows.
+  Ignored files are left out of the pass cache too, so a commit that changes
+  only those keeps the pass of the commit before it, for CI as well.
+- **Why a suite runs.** The check first prints a line for each suite, such as
+  `ℹ End-to-end tests mobile runs for: apps/mobile (6 files), packages/backend (9 files); 3 ignored`,
+  or `does not run: no matching files`. The commit queue dashboard shows it on
+  the suite's step, and before the suite starts too.
 - **OS.** A suite with `os` runs only on those `runtime.GOOS` values and is
   skipped silently elsewhere, so a simulator suite can share a config with
   Linux CI.

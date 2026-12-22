@@ -11,6 +11,7 @@
 //	commit-queue requeue <name> [position]
 //	commit-queue swap <running> <waiting>
 //	commit-queue skip <name> <step>...
+//	commit-queue skip <name> --all
 //	commit-queue pause <name>
 //	commit-queue resume <name>
 //	commit-queue status [--json]
@@ -21,6 +22,7 @@
 //	commit-queue handoff <worker label>
 //	commit-queue worker pick|list|lib
 //	commit-queue target <name> <auto|local|worker>
+//	commit-queue version
 //
 // `run` is the usual entry point. Start it detached so it outlives the
 // agent that queued it:
@@ -38,7 +40,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"time"
+
+	"github.com/milehighideas/claude-hooks/internal/buildinfo"
 )
 
 const usage = `usage:
@@ -48,11 +53,13 @@ const usage = `usage:
   commit-queue move <name> <position>   reorder the line; 1 is next
   commit-queue bump <name>              move to the front of the line
   commit-queue stop <name>              abort a running commit, or leave the line
-  commit-queue requeue <name> [pos]     abort a running commit and put it back in line (default #2)
+  commit-queue requeue <name> [pos]     abort a running commit and put it back in line (default #2);
+                                        on hold when nothing else could take its place
   commit-queue swap <running> <waiting> give a running commit's slot to a waiting one
   commit-queue skip <name> <step>...    skip steps of a queued run ("Tests mobile", or a group: "Tests")
+  commit-queue skip <name> --all        let a run commit without its remaining checks, as git's --no-verify does
   commit-queue pause <name>             freeze a running commit's checks; it keeps its slot
-  commit-queue resume <name>            let a paused commit go on where it stopped
+  commit-queue resume <name>            let a paused commit go on where it stopped, or one on hold take its turn
   commit-queue status [--json]
   commit-queue wait [--all] [--poll <duration>]
   commit-queue dashboard [--host 127.0.0.1] [--port 4180] [--window 50] [--once]
@@ -61,6 +68,7 @@ const usage = `usage:
   commit-queue handoff <label>   from a hook: free this run's local slot while its checks run on a worker
   commit-queue worker pick|list|lib  the remote worker pool (~/.config/claude-hooks/workers.json)
   commit-queue target <name> <auto|local|worker>  where a waiting run's checks run
+  commit-queue version          the version this binary was built as (also --version)
 
 Global flag (before the command): --slots <n>, or COMMIT_QUEUE_SLOTS.
 `
@@ -73,9 +81,13 @@ func dispatch(args []string, out, errOut io.Writer) int {
 	global := flag.NewFlagSet("commit-queue", flag.ContinueOnError)
 	global.SetOutput(errOut)
 	slots := global.Int("slots", 0, "slots in the queue (default: COMMIT_QUEUE_SLOTS, then 2)")
+	showVersion := global.Bool("version", false, "print the version and exit")
 	global.Usage = func() { say(errOut, "%s", usage) }
 	if err := global.Parse(args); err != nil {
 		return 2
+	}
+	if *showVersion {
+		return printVersion(out)
 	}
 	rest := global.Args()
 	if len(rest) == 0 {
@@ -126,6 +138,13 @@ func dispatch(args []string, out, errOut io.Writer) int {
 		if len(cmdArgs) < 2 {
 			say(errOut, "%s", usage)
 			return 2
+		}
+		if slices.Contains(cmdArgs[1:], "--all") {
+			if len(cmdArgs) != 2 {
+				say(errOut, "%s", usage)
+				return 2
+			}
+			return skipAllChecks(cmdArgs[0], out, errOut)
 		}
 		return skipSteps(cmdArgs[0], cmdArgs[1:], out, errOut)
 	case "pause", "resume":
@@ -184,10 +203,20 @@ func dispatch(args []string, out, errOut io.Writer) int {
 		return setRunTarget(cmdArgs[0], cmdArgs[1], out, errOut)
 	case "worker":
 		return runWorker(cmdArgs, out, errOut)
+	case "version":
+		return printVersion(out)
 	default:
 		say(errOut, "unknown command %q\n%s", cmd, usage)
 		return 2
 	}
+}
+
+// versionPrefix starts the line `commit-queue version` prints.
+const versionPrefix = "commit-queue "
+
+func printVersion(out io.Writer) int {
+	say(out, "%s%s\n", versionPrefix, buildinfo.Version())
+	return 0
 }
 
 // say writes to a log or terminal. A failed write there cannot be reported

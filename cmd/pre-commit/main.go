@@ -286,7 +286,7 @@ func main() {
 
 	// Steps asked to be skipped through commit-queue end as the skip
 	// arrives, and a stop ends every process group a step started.
-	stopTrackedGroupsOnSignal()
+	stopChecksOnSignal()
 	watchDone := make(chan struct{})
 	go steps.watch(watchDone)
 	defer close(watchDone)
@@ -296,7 +296,11 @@ func main() {
 		reportDir = setupReportDir(reportDir)
 	}
 
-	if err := run(); err != nil {
+	err := run()
+	// A skipped step's processes may still be cleaning up.
+	steps.ending.Wait()
+	err = steps.settle(os.Stdout, err)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}

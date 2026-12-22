@@ -82,6 +82,33 @@ func TestRunWithTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 	}
 }
 
+// A server in a session of its own keeps the suite's output open, so before it
+// was ended too the check waited for it for ever.
+func TestRunWithTimeoutEndsAServerInItsOwnSession(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "server.pid")
+	start := time.Now()
+	_, err := runWithTimeout("", "", map[string]string{"PID_FILE": pidFile}, time.Second, "sh", "-c",
+		`perl -e 'use POSIX; setsid(); open F, ">", $ENV{PID_FILE}; print F "$$\n"; close F; sleep 60' & wait`)
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("expected a timeout, got %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 15*time.Second {
+		t.Errorf("took %s to give up", elapsed)
+	}
+	assertGone(t, pidFile)
+}
+
+// A suite that passes may leave a helper whose own parent has ended.
+func TestAFinishedSuiteLeavesNothingInItsGroup(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "helper.pid")
+	_, err := runWithTimeout("", "", map[string]string{"PID_FILE": pidFile}, 30*time.Second, "sh", "-c",
+		`(sleep 60 >/dev/null 2>&1 & echo $! > "$PID_FILE"); exit 0`)
+	if err != nil {
+		t.Fatalf("the suite passed, got %v", err)
+	}
+	assertGone(t, pidFile)
+}
+
 func TestWaitForE2ELockWaitsForTheHolder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "locks", "e2e.lock")
 	held, _, err := waitForE2ELock(io.Discard, []string{path}, time.Now().Add(time.Second))

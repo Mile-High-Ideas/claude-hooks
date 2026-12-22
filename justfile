@@ -1,5 +1,13 @@
 bindir := "bin"
 
+# The version every binary is built as (internal/buildinfo). The release
+# workflow sets CLAUDE_HOOKS_VERSION to the version it is publishing. A local
+# build describes the checkout instead: v0.20261222.3 only at exactly that
+# release's commit, otherwise v0.20261222.3-2-g0e66a63, with -dirty for
+# uncommitted changes.
+version := env("CLAUDE_HOOKS_VERSION", `git describe --tags --match 'v0.*' --always --dirty`)
+ldflags := "-X github.com/milehighideas/claude-hooks/internal/buildinfo.version=" + version
+
 # List available recipes
 default:
     @just --list
@@ -45,79 +53,79 @@ check-workspace:
 
 # Individual binaries
 auto-convex-gen:
-    go build -o {{bindir}}/auto-convex-gen ./cmd/auto-convex-gen
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/auto-convex-gen ./cmd/auto-convex-gen
 
 auto-lingui-extract:
-    go build -o {{bindir}}/auto-lingui-extract ./cmd/auto-lingui-extract
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/auto-lingui-extract ./cmd/auto-lingui-extract
 
 auto-tiers-gen:
-    go build -o {{bindir}}/auto-tiers-gen ./cmd/auto-tiers-gen
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/auto-tiers-gen ./cmd/auto-tiers-gen
 
 block-destructive-commands:
-    go build -o {{bindir}}/block-destructive-commands ./cmd/block-destructive-commands
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/block-destructive-commands ./cmd/block-destructive-commands
 
 block-generated-files:
-    go build -o {{bindir}}/block-generated-files ./cmd/block-generated-files
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/block-generated-files ./cmd/block-generated-files
 
 block-infrastructure:
-    go build -o {{bindir}}/block-infrastructure ./cmd/block-infrastructure
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/block-infrastructure ./cmd/block-infrastructure
 
 block-lint-workarounds:
-    go build -o {{bindir}}/block-lint-workarounds ./cmd/block-lint-workarounds
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/block-lint-workarounds ./cmd/block-lint-workarounds
 
 block-pre-commit-exceptions:
-    go build -o {{bindir}}/block-pre-commit-exceptions ./cmd/block-pre-commit-exceptions
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/block-pre-commit-exceptions ./cmd/block-pre-commit-exceptions
 
 block-redundant-createdat:
-    go build -o {{bindir}}/block-redundant-createdat ./cmd/block-redundant-createdat
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/block-redundant-createdat ./cmd/block-redundant-createdat
 
 changelog-add:
-    go build -o {{bindir}}/changelog-add ./cmd/changelog-add
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/changelog-add ./cmd/changelog-add
 
 commit-queue:
-    go build -o {{bindir}}/commit-queue ./cmd/commit-queue
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/commit-queue ./cmd/commit-queue
 
 convex-gen:
-    go build -o {{bindir}}/convex-gen ./cmd/convex-gen
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/convex-gen ./cmd/convex-gen
 
 docs-tracker:
-    go build -o {{bindir}}/docs-tracker ./cmd/docs-tracker
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/docs-tracker ./cmd/docs-tracker
 
 enforce-tests-on-commit:
-    go build -o {{bindir}}/enforce-tests-on-commit ./cmd/enforce-tests-on-commit
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/enforce-tests-on-commit ./cmd/enforce-tests-on-commit
 
 format-on-save:
-    go build -o {{bindir}}/format-on-save ./cmd/format-on-save
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/format-on-save ./cmd/format-on-save
 
 markdown-formatter:
-    go build -o {{bindir}}/markdown-formatter ./cmd/markdown-formatter
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/markdown-formatter ./cmd/markdown-formatter
 
 pre-commit:
-    go build -o {{bindir}}/pre-commit ./cmd/pre-commit
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/pre-commit ./cmd/pre-commit
 
 smart-lint:
-    go build -o {{bindir}}/smart-lint ./cmd/smart-lint
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/smart-lint ./cmd/smart-lint
 
 smart-test:
-    go build -o {{bindir}}/smart-test ./cmd/smart-test
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/smart-test ./cmd/smart-test
 
 track-edited-files:
-    go build -o {{bindir}}/track-edited-files ./cmd/track-edited-files
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/track-edited-files ./cmd/track-edited-files
 
 validate-convex:
-    go build -o {{bindir}}/validate-convex ./cmd/validate-convex
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/validate-convex ./cmd/validate-convex
 
 validate-frontend-structure:
-    go build -o {{bindir}}/validate-frontend-structure ./cmd/validate-frontend-structure
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/validate-frontend-structure ./cmd/validate-frontend-structure
 
 validate-srp:
-    go build -o {{bindir}}/validate-srp ./cmd/validate-srp
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/validate-srp ./cmd/validate-srp
 
 validate-test-files:
-    go build -o {{bindir}}/validate-test-files ./cmd/validate-test-files
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/validate-test-files ./cmd/validate-test-files
 
 validate-next:
-    go build -o {{bindir}}/validate-next ./cmd/validate-next
+    go build -ldflags "{{ldflags}}" -o {{bindir}}/validate-next ./cmd/validate-next
 
 # Run all tests
 test:
@@ -227,7 +235,7 @@ build-darwin-arch arch:
     for cmd in cmd/*/; do
         name=$(basename "$cmd")
         CGO_ENABLED=1 CC="clang -arch $clang_arch" MACOSX_DEPLOYMENT_TARGET=12.0 \
-          GOOS=darwin GOARCH={{arch}} go build -ldflags "-s -w" -o {{bindir}}/darwin-{{arch}}/$name ./cmd/$name
+          GOOS=darwin GOARCH={{arch}} go build -ldflags "{{ldflags}} -s -w" -o {{bindir}}/darwin-{{arch}}/$name ./cmd/$name
     done
 
 # Build for Linux (amd64) — statically linked musl binary via zig
@@ -238,7 +246,7 @@ build-linux:
     for cmd in cmd/*/; do
         name=$(basename "$cmd")
         CGO_ENABLED=1 CC="${CC_LINUX_AMD64:-zig cc -target x86_64-linux-musl}" \
-          GOOS=linux GOARCH=amd64 go build -tags "netgo osusergo" -ldflags "-s -w -extldflags=-s" -o {{bindir}}/linux-amd64/$name ./cmd/$name
+          GOOS=linux GOARCH=amd64 go build -tags "netgo osusergo" -ldflags "{{ldflags}} -s -w -extldflags=-s" -o {{bindir}}/linux-amd64/$name ./cmd/$name
     done
 
 # Build for Linux (arm64 — Docker on Apple Silicon) — statically linked musl binary via zig
@@ -249,7 +257,7 @@ build-linux-arm64:
     for cmd in cmd/*/; do
         name=$(basename "$cmd")
         CGO_ENABLED=1 CC="${CC_LINUX_ARM64:-zig cc -target aarch64-linux-musl}" \
-          GOOS=linux GOARCH=arm64 go build -tags "netgo osusergo" -ldflags "-s -w -extldflags=-s" -o {{bindir}}/linux-arm64/$name ./cmd/$name
+          GOOS=linux GOARCH=arm64 go build -tags "netgo osusergo" -ldflags "{{ldflags}} -s -w -extldflags=-s" -o {{bindir}}/linux-arm64/$name ./cmd/$name
     done
 
 # Build for Windows (amd64) — self-contained .exe via zig
@@ -260,7 +268,7 @@ build-windows:
     for cmd in cmd/*/; do
         name=$(basename "$cmd")
         CGO_ENABLED=1 CC="${CC_WINDOWS_AMD64:-zig cc -target x86_64-windows-gnu}" \
-          GOOS=windows GOARCH=amd64 go build -tags "netgo osusergo" -ldflags "-s -w -extldflags=-s" -o {{bindir}}/windows-amd64/$name.exe ./cmd/$name
+          GOOS=windows GOARCH=amd64 go build -tags "netgo osusergo" -ldflags "{{ldflags}} -s -w -extldflags=-s" -o {{bindir}}/windows-amd64/$name.exe ./cmd/$name
     done
 
 # Package the zig-built release archives (the Linux CI job's packaging step)

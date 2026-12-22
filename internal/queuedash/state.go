@@ -148,7 +148,7 @@ func runningView(run Run, nowMs int64, history []Run, cache *typicalCache) Runni
 	pendingNames := PendingSteps(run, history)
 	pending := make([]PendingStep, 0, len(pendingNames))
 	for _, name := range pendingNames {
-		pending = append(pending, PendingStep{Name: name, TypicalMs: typical[name], Where: pendingWhere(run.Where, name)})
+		pending = append(pending, PendingStep{Name: name, TypicalMs: typical[name], Where: pendingWhere(run.Where, name), Reason: run.Plan.reasonFor(name)})
 	}
 	return RunningView{
 		Run:       run,
@@ -192,6 +192,9 @@ func waitingViews(in StateInput) []WaitingView {
 			QueuedAt:  t.QueuedAt,
 			WaitMs:    max(0, in.NowMs-t.QueuedAt),
 			Scheduled: t.Scheduled,
+
+			CanSkipChecks: t.CanSkipChecks,
+			HeldAt:        t.HeldAt,
 		}
 		if r, ok := waitingRunFor(in.Runs, t); ok {
 			view.Branch = r.Branch

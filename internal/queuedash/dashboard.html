@@ -103,6 +103,25 @@
         color: var(--text);
         font-weight: 600;
       }
+      .version button {
+        font: 12.5px var(--mono);
+        color: var(--accent);
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+      .version button:hover {
+        text-decoration: underline;
+      }
+      #version-update:not(:empty) {
+        font-size: 12px;
+        color: var(--warn);
+        background: var(--warn-bg);
+        border-radius: 5px;
+        padding: 1px 7px;
+        margin-left: 6px;
+      }
       .error {
         color: var(--fail);
       }
@@ -228,6 +247,16 @@
         .dot.running {
           animation: none;
         }
+      }
+      .step .reason {
+        display: block;
+        color: var(--muted);
+        font-size: 11.5px;
+        font-weight: 400;
+        white-space: normal;
+      }
+      .held-why {
+        font-size: 12px;
       }
       .step.pending .label {
         color: var(--muted);
@@ -688,6 +717,7 @@
         margin-top: 8px;
         font-size: 12.5px;
       }
+      dialog#changelog,
       dialog#reports {
         width: min(1200px, calc(100vw - 24px));
         height: min(860px, calc(100vh - 24px));
@@ -699,12 +729,40 @@
         background: var(--surface);
         color: var(--text);
       }
+      dialog#changelog {
+        width: min(760px, calc(100vw - 24px));
+      }
+      dialog#changelog[open],
       dialog#reports[open] {
         display: flex;
         flex-direction: column;
       }
+      dialog#changelog::backdrop,
       dialog#reports::backdrop {
         background: rgb(0 0 0 / 0.45);
+      }
+      .cl-body {
+        overflow: auto;
+        padding: 4px 18px 18px;
+      }
+      .cl-body h3 {
+        font-size: 14px;
+        margin: 20px 0 4px;
+      }
+      .cl-body h4 {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin: 10px 0 2px;
+      }
+      .cl-body ul {
+        margin: 0;
+        padding-left: 20px;
+      }
+      .cl-body p {
+        margin: 4px 0;
+      }
+      .cl-body code {
+        font: 12.5px var(--mono);
       }
       .rv-head {
         display: flex;
@@ -854,6 +912,10 @@
     <main>
       <header>
         <h1>Commit queue</h1>
+        <span class="version" id="version" hidden>
+          <button type="button" id="version-open" title="Open the changelog"></button>
+          <span id="version-update"></span>
+        </span>
         <span class="meta" id="summary">Loading…</span>
         <label class="window"
           >Bottlenecks over
@@ -891,6 +953,15 @@
       <h2>Slowest runs <span class="count">time in slot</span></h2>
       <div id="slowest"></div>
     </main>
+    <dialog id="changelog" aria-labelledby="cl-title">
+      <div class="rv-head">
+        <span class="name" id="cl-title">Changelog</span>
+        <span class="rv-actions">
+          <button type="button" class="reports" id="cl-close">Close</button>
+        </span>
+      </div>
+      <div class="cl-body" id="cl-body"></div>
+    </dialog>
     <dialog id="reports" aria-labelledby="rv-title">
       <div class="rv-head">
         <span class="name" id="rv-title"></span>
@@ -1008,7 +1079,7 @@
             const cls = s.derived ? 'derived' : s.result;
             const shown =
               s.endedAt === null ? stop - s.startedAt : s.durationMs;
-            return `<div class="tl-row"><span class="tl-name" title="${esc(s.name)}">${stepWhereMark(run, s.where)}${esc(s.name)}</span>
+            return `<div class="tl-row"><span class="tl-name" title="${esc([s.name, reasonText(s)].filter(Boolean).join('\n'))}">${stepWhereMark(run, s.where)}${esc(s.name)}</span>
       <div class="tl-track"><span class="${esc(cls)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%"></span></div>
       <span class="num">${dur(shown)}</span>${stepReportButton(run, s.name) || '<span></span>'}</div>`;
           })
@@ -1053,6 +1124,44 @@
       function e2eSkippedBadge(run) {
         if (!namesE2E(run.skippedOnRequest) && !namesE2E(run.skipRequested)) return '';
         return ` <span class="badge warn e2e-skipped" title="e2e skipped for this commit: no e2e pass is recorded for its content, so a later commit (the release commit or the merge to main) has to run it.">e2e skipped</span>`;
+      }
+
+      // A run put back in line when nothing else could take its place waits on
+      // hold: running it again at once would only lose its progress.
+      function heldNote(run, nowMs) {
+        if (!(run.heldAt > 0)) return '';
+        return ` <span class="badge warn">on hold ${dur(Math.max(0, nowMs - run.heldAt))}</span>
+          <div class="muted held-why">Nothing else was waiting that could take its place. Resume lets it run.</div>`;
+      }
+
+      function resumeHeldButton(run) {
+        if (!(run.heldAt > 0)) return '';
+        return `<button type="button" class="pause-run" data-repo-key="${esc(run.repoKey)}"
+          data-name="${esc(run.name)}" data-resume="true" title="Let this commit take its turn"
+          aria-label="Resume ${esc(run.name)}">Resume</button>`;
+      }
+
+      // "checks skipped" on a commit someone let through without any check.
+      function checksSkippedBadge(run) {
+        if (!run.checksSkipped) return '';
+        return ` <span class="badge warn" title="Someone let this commit through without all its checks. The ones that ran are in its timeline; nothing is recorded as passed for the rest.">checks skipped</span>`;
+      }
+
+      // Skip all checks: a waiting run commits at once, a running one ends
+      // its suites, starts nothing more and commits. A remote run whose checks
+      // cannot be reached mid-run gets no button, as for Pause.
+      function skipChecksButton(run, slots) {
+        if (!run.repoKey) return '';
+        if (slots) {
+          const slot = slots.find((s) => s.owner === run.name && s.repoKey === run.repoKey);
+          if (!slot?.canSkipChecks || run.skipChecksAsked) return '';
+          if (run.where?.location === 'remote' && !run.where.liveSkips) return '';
+          return actionButton(run, 'skip-checks', 'Skip all checks',
+            'Let this commit through without its remaining checks. Suites that are running are ended, and one that has failed no longer blocks it.');
+        }
+        if (!run.canSkipChecks) return '';
+        return actionButton(run, 'skip-checks', 'Skip all checks',
+          'Commit what is staged now, without waiting and without any check, as git commit --no-verify does. Formatting and generated files are skipped too.');
       }
 
       // The Skip e2e toggle: on a waiting run, skip or run e2e again; on a
@@ -1127,6 +1236,16 @@
           aria-label="Skip ${esc(step)} in ${esc(run.name)}">skip</button>`;
       }
 
+      // Why a suite runs: which of its paths the commit changed, and how many
+      // files its config leaves out.
+      function reasonText(step) {
+        return step.reason ? `Runs for: ${step.reason}` : '';
+      }
+
+      function reasonNote(step) {
+        return step.reason ? `<span class="reason">${esc(step.reason)}</span>` : '';
+      }
+
       function stepGrid(run) {
         const ordered = [...run.steps].sort(
           (a, b) =>
@@ -1136,15 +1255,15 @@
         const items = ordered.map(
           (
             s,
-          ) => `<div class="step ${esc(s.result)}" title="${esc(s.note ?? '')}">
-      <i class="dot ${esc(s.result)}"></i><span class="label">${esc(s.name)}</span>
+          ) => `<div class="step ${esc(s.result)}" title="${esc([s.note, reasonText(s)].filter(Boolean).join('\n'))}">
+      <i class="dot ${esc(s.result)}"></i><span class="label">${esc(s.name)}${reasonNote(s)}</span>
       ${stepWhereMark(run, s.where)}
       ${s.result === 'running' ? skipControl(run, s.name, true) : ''}
       <span class="time">${esc(stepTime(s))}</span>${stepReportButton(run, s.name)}</div>`,
         );
         const pending = run.pending.map(
           (p) => `<div class="step pending">
-      <i class="dot pending"></i><span class="label">${esc(p.name)}</span>
+      <i class="dot pending"></i><span class="label" title="${esc(reasonText(p))}">${esc(p.name)}${reasonNote(p)}</span>
       ${stepWhereMark(run, p.where)}
       ${skipControl(run, p.name)}
       <span class="time">${p.typicalMs === null ? '' : '~' + dur(p.typicalMs)}</span></div>`,
@@ -1182,13 +1301,15 @@
       ${testModeBadge(run.testMode)}
       ${failing ? '<span class="badge bad">a step failed</span>' : ''}
       ${pausedBadge(run, state.generatedAt)}
+      ${run.skipChecksAsked ? '<span class="badge warn">skipping checks</span>' : ''}
       ${e2eSkippedBadge(run)}
       ${run.requeues ? `<span class="badge tag">requeued${run.requeues > 1 ? ` ×${run.requeues}` : ''}</span>` : ''}
       <span class="card-actions">
         ${reportsButton(run)}
         ${skipE2EButton(run, false)}
+        ${skipChecksButton(run, state.slots)}
         ${pauseButton(run)}
-        ${actionButton(run, 'requeue', 'Back in line', 'Abort this commit and put it back in line at #2; it reruns when served')}
+        ${actionButton(run, 'requeue', 'Back in line', 'Abort this commit and put it back in line at #2; it reruns when served. With nothing else waiting that could take its place, it goes back on hold until you resume it.')}
         ${stopButton(run, 'Stop', 'Abort this commit and free its slot')}
       </span>
     </div>
@@ -1444,6 +1565,27 @@
         rerender();
       }
 
+      // The first click arms the button for four seconds, the second skips.
+      async function skipAllChecks(repoKey, name) {
+        const key = `${repoKey}/${name}`;
+        const arm = `skip-checks:${key}`;
+        clearTimeout(armedTimer);
+        if (armedStop !== arm) {
+          armedStop = arm;
+          armedTimer = setTimeout(() => {
+            armedStop = '';
+            rerender();
+          }, 4000);
+          rerender();
+          return;
+        }
+        armedStop = '';
+        stopping.add(key);
+        rerender();
+        await postAction('/api/runs/skip-checks', { repoKey, name }, `Could not skip ${name}'s checks`);
+        stopping.delete(key);
+      }
+
       async function requeueRun(repoKey, name) {
         const key = `${repoKey}/${name}`;
         const armKey = `requeue:${key}`;
@@ -1502,7 +1644,7 @@
         const rows = state.waiting
           .map(
             (w, i) => `<tr class="waiter" draggable="true" data-id="${esc(w.id)}">
-    <td class="num"><span class="grip" aria-hidden="true">⋮⋮</span>${w.position}</td><td>${esc(w.name)}${whereBadge(w.where)}${e2eSkippedBadge(w)}</td>
+    <td class="num"><span class="grip" aria-hidden="true">⋮⋮</span>${w.position}</td><td>${esc(w.name)}${whereBadge(w.where)}${e2eSkippedBadge(w)}${heldNote(w, state.generatedAt)}</td>
     <td class="hide-sm">${esc(w.repo)}</td>
     <td class="mono hide-sm">${esc(w.branch ?? '')}</td>
     <td class="hide-sm">${esc(w.subject ?? '')}</td>
@@ -1512,7 +1654,9 @@
         aria-label="Move ${esc(w.name)} up" ${i === 0 ? 'disabled' : ''}>↑</button>
       <button type="button" class="nudge" data-id="${esc(w.id)}" data-step="1"
         aria-label="Move ${esc(w.name)} down" ${i === last ? 'disabled' : ''}>↓</button>
+      ${resumeHeldButton(w)}
       ${skipE2EButton(w, true)}
+      ${skipChecksButton(w)}
       ${targetPicker(w)}
       ${stopButton(w, 'Cancel', 'Take this run out of the line')}
     </td></tr>`,
@@ -1593,7 +1737,7 @@
           ${r.sha ? `<span class="mono muted"> ${esc(r.sha)}</span>` : ''}${reportChips(r)}${timeline(r, null)}</td></tr>`
               : '';
             return `<tr>
-      <td><button type="button" class="toggle" data-id="${esc(r.id)}" aria-expanded="${open}" aria-controls="${detailId}">${esc(r.name)}</button>${whereBadge(r.where)}${e2eSkippedBadge(r)}</td>
+      <td><button type="button" class="toggle" data-id="${esc(r.id)}" aria-expanded="${open}" aria-controls="${detailId}">${esc(r.name)}</button>${whereBadge(r.where)}${checksSkippedBadge(r)}${e2eSkippedBadge(r)}</td>
       <td class="hide-sm">${esc(r.repo)}</td><td class="mono hide-sm">${esc(r.branch ?? '')}</td>
       <td>${exitBadge(r.exitCode)}</td><td class="num">${clock(r.finishedAt)}</td>
       <td class="num">${dur(r.runMs)}</td><td class="hide-sm">${esc(r.testMode ?? '')}</td>
@@ -1690,6 +1834,45 @@
       </tbody></table></div>`;
       }
 
+      function renderVersion(version) {
+        $('version').hidden = !version.running;
+        $('version-open').textContent = version.running;
+        $('version-update').textContent = version.installed
+          ? `${version.installed} installed: restart to update`
+          : '';
+      }
+
+      // The changelog is changie's output: headings, one-line bullets and
+      // plain lines, with `code` in them.
+      function changelogHTML(markdown) {
+        const inline = (text) =>
+          esc(text).replace(/`([^`]+)`/g, '<code>$1</code>');
+        let html = '';
+        let inList = false;
+        for (const line of markdown.split('\n')) {
+          const bullet = line.startsWith('* ');
+          if (bullet !== inList) html += bullet ? '<ul>' : '</ul>';
+          inList = bullet;
+          if (bullet) html += `<li>${inline(line.slice(2))}</li>`;
+          else if (line.startsWith('### ')) html += `<h4>${inline(line.slice(4))}</h4>`;
+          else if (line.startsWith('## ')) html += `<h3>${inline(line.slice(3))}</h3>`;
+          else if (line && !line.startsWith('# ')) html += `<p>${inline(line)}</p>`;
+        }
+        return inList ? `${html}</ul>` : html;
+      }
+
+      async function openChangelog() {
+        $('cl-body').textContent = 'Loading…';
+        $('changelog').showModal();
+        try {
+          const response = await fetch('/api/changelog', { cache: 'no-store' });
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          $('cl-body').innerHTML = changelogHTML(await response.text());
+        } catch (error) {
+          $('cl-body').textContent = `Cannot load the changelog (${error.message}).`;
+        }
+      }
+
       function render(state) {
         latest = state;
         const held =
@@ -1702,6 +1885,7 @@
         $('summary').innerHTML =
           `<strong>${state.running.length + state.heldWithoutRun.length}</strong> running ·
     <strong>${state.waiting.length}</strong> waiting · ${esc(held)} · updated ${clock(state.generatedAt)}`;
+        renderVersion(state.version);
         renderRunning(state);
         renderWaiting(state);
         renderRecent(state);
@@ -1777,6 +1961,14 @@
         });
       });
 
+      $('waiting').addEventListener('click', (event) => {
+        const button = event.target.closest('button.pause-run');
+        if (!button || button.disabled) return;
+        button.disabled = true;
+        const { repoKey, name } = button.dataset;
+        postAction('/api/runs/pause', { repoKey, name, resume: true }, `Could not resume ${name}`);
+      });
+
       $('running').addEventListener('click', (event) => {
         const button = event.target.closest('button.pause-run');
         if (!button || button.disabled) return;
@@ -1845,6 +2037,14 @@
         [ids[from], ids[to]] = [ids[to], ids[from]];
         sendOrder(ids);
       });
+
+      for (const section of ['running', 'waiting']) {
+        $(section).addEventListener('click', (event) => {
+          const button = event.target.closest('button.skip-checks');
+          if (!button || button.disabled) return;
+          skipAllChecks(button.dataset.repoKey, button.dataset.name);
+        });
+      }
 
       $('waiting').addEventListener('dragstart', (event) => {
         const row = event.target.closest('tr.waiter');
@@ -2198,6 +2398,8 @@
         if (file) showFile(file);
       });
 
+      $('version-open').addEventListener('click', openChangelog);
+      $('cl-close').addEventListener('click', () => $('changelog').close());
       $('rv-refresh').addEventListener('click', () => viewer.id && refreshReports());
       $('rv-close').addEventListener('click', () => $('reports').close());
       $('reports').addEventListener('close', () => scheduleReportsRefresh());

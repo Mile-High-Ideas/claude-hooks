@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+# The version every binary is built as.
+env:
+  CLAUDE_HOOKS_VERSION: ${{ github.ref_name }}
+
 jobs:
   # darwin needs the Apple SDK, which only a macOS host has, so it cannot join
   # the zig cross-compile below. macos-latest is Apple Silicon: it builds arm64
@@ -46,6 +50,17 @@ jobs:
           go-version-file: go.mod
           cache: false  # No external deps → no go.sum → nothing to cache
 
+      # A tag pushed by hand needs its changelog first:
+      # scripts/prepare-release.sh <version>, committed and then tagged.
+      - name: Require the version's changelog
+        run: test -f ".changes/$GITHUB_REF_NAME.md"
+
+      # setup-go pins GOTOOLCHAIN=local; changie may need a newer Go than ours.
+      - name: Install changie
+        env:
+          GOTOOLCHAIN: auto
+        run: go install github.com/miniscruff/changie@v1.27.0
+
       - name: Run tests
         run: go test ./...
 
@@ -73,7 +88,7 @@ jobs:
         # Node 24 upgrade. Bump when a release lands.
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          body_path: .changes/${{ github.ref_name }}.md
           files: |
             bin/claude-hooks-linux-amd64.tar.gz
             bin/claude-hooks-linux-arm64.tar.gz

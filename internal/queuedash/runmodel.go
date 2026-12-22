@@ -65,6 +65,7 @@ func BuildRun(in RunInput) Run {
 		Failure:          failureOf(parsed, exitCode),
 		Requeues:         parsed.Requeues,
 		SkippedOnRequest: parsed.SkippedOnRequest,
+		ChecksSkipped:    parsed.ChecksSkipped,
 		Steps:            steps,
 		Where:            in.Where,
 	})
@@ -158,6 +159,7 @@ func absoluteSteps(parsed ParsedLog, resolve clockResolverFunc) []RunStep {
 			DurationMs: durationMs,
 			Result:     step.Result,
 			Note:       step.Note,
+			Reason:     parsed.Reasons[step.Name],
 		})
 	}
 	return steps

@@ -1,0 +1,3 @@
+kind: Added
+body: The dashboard shows the version it is running, which opens the changelog, and says when a newer build is installed and a restart would switch to it
+time: 2026-12-22T09:42:51.333298-07:00

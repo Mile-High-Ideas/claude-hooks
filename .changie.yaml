@@ -1,0 +1,30 @@
+changesDir: .changes
+unreleasedDir: unreleased
+fragmentFileFormat: '{{.Time.Format "20060102-150405.000000"}}-{{.Kind}}'
+headerPath: header.tpl.md
+changelogPath: CHANGELOG.md
+versionExt: md
+versionFormat: '## {{.Version}} - {{.Time.Format "2006-01-02"}}'
+kindFormat: '### {{.Kind}}'
+changeFormat: '* {{.Body}}{{if .Custom.PR}} (#{{.Custom.PR}}){{end}}'
+# Versions are dates (v0.YYYYMMDD.N) picked by the release workflow, so kinds
+# only group the entries; they never decide the next version.
+kinds:
+    - label: Added
+    - label: Changed
+    - label: Deprecated
+    - label: Removed
+    - label: Fixed
+    - label: Security
+# Leave PR empty: the number is not known before the pull request exists, and
+# scripts/prepare-release.sh fills it in from the merge.
+custom:
+    - key: PR
+      label: Pull request number (leave empty)
+      type: int
+      optional: true
+newlines:
+    afterChangelogHeader: 1
+    beforeChangelogVersion: 1
+    endOfVersion: 1
+envPrefix: CHANGIE_

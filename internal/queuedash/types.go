@@ -90,9 +90,13 @@ type ParsedLog struct {
 	// runner's "skipping on request" line and pre-commit's "skipped on
 	// request" lines.
 	SkippedOnRequest []string
-	Steps            []ParsedStep
-	Commit           *CommitLine
-	LastLine         *string
+	// ChecksSkipped is true for a commit made without any check, on request.
+	ChecksSkipped bool
+	// Reasons is why each suite runs, by step name.
+	Reasons  map[string]string
+	Steps    []ParsedStep
+	Commit   *CommitLine
+	LastLine *string
 }
 
 // RunStep is one step of a run with absolute times.
@@ -110,6 +114,9 @@ type RunStep struct {
 	// Where is where this check ran (Where.StepLocation); nil for derived
 	// steps and for runs that have not started.
 	Where *StepWhere `json:"where,omitempty"`
+	// Reason is why the step ran, for a suite whose log says so: which of its
+	// paths the commit changed.
+	Reason string `json:"reason,omitempty"`
 }
 
 // Run is one queued commit.
@@ -144,6 +151,9 @@ type Run struct {
 	// SkipRequested lists the steps someone asked this unfinished run to
 	// skip (commit-queue skip, or the dashboard).
 	SkipRequested []string `json:"skipRequested"`
+	// SkipChecksAsked is true once someone asked this unfinished run to
+	// commit without its remaining checks.
+	SkipChecksAsked bool `json:"skipChecksAsked,omitempty"`
 	// Target is the target someone pinned this unfinished run to: "local"
 	// or a worker's name; empty for automatic.
 	Target string `json:"target,omitempty"`
@@ -154,6 +164,9 @@ type Run struct {
 	// because someone asked (commit-queue skip, --skip-e2e, the dashboard).
 	// Unlike SkipRequested it outlives the run, in the history.
 	SkippedOnRequest []string `json:"skippedOnRequest,omitempty"`
+	// ChecksSkipped is true for a run someone let commit without any of its
+	// checks (commit-queue skip --all, or the dashboard).
+	ChecksSkipped bool `json:"checksSkipped,omitempty"`
 	// HasE2E is whether an unfinished run's pre-commit config has e2e suites
 	// (features.e2e), the runs the Skip e2e toggle is for.
 	HasE2E bool `json:"hasE2E,omitempty"`
@@ -269,6 +282,8 @@ type PendingStep struct {
 	TypicalMs *float64 `json:"typicalMs"`
 	// Where is where the step will run, by the run's where.
 	Where *StepWhere `json:"where,omitempty"`
+	// Reason is why a suite will run, from the run's own config and files.
+	Reason string `json:"reason,omitempty"`
 }
 
 // RunningView is a running or abandoned run as the page shows it.
@@ -300,6 +315,8 @@ type QueueSlot struct {
 	// Where is set on a slot held without a run log (commit-queue
 	// acquire): whatever holds it runs here.
 	Where *Where `json:"where,omitempty"`
+	// CanSkipChecks is whether the run can skip its remaining checks.
+	CanSkipChecks bool `json:"canSkipChecks,omitempty"`
 }
 
 // QueueTicket is one waiter, from the queue state, in serving order.
@@ -312,6 +329,10 @@ type QueueTicket struct {
 	// Scheduled is whether the queue may send the run to any target: its
 	// repository's hook takes COMMIT_QUEUE_TARGET (commitQueue.targets).
 	Scheduled bool `json:"scheduled,omitempty"`
+	// CanSkipChecks is whether the run can still skip all its checks.
+	CanSkipChecks bool `json:"canSkipChecks,omitempty"`
+	// HeldAt is when the run went back in line on hold (Unix ms), or 0.
+	HeldAt int64 `json:"heldAt,omitempty"`
 }
 
 // WaitingView is one waiter as the page shows it. Position 1 is next.
@@ -336,6 +357,11 @@ type WaitingView struct {
 	// Scheduled is whether the run can be sent to a target; the page offers
 	// the target menu only then (or to clear a pin already set).
 	Scheduled bool `json:"scheduled,omitempty"`
+	// CanSkipChecks is whether the page offers Skip all checks.
+	CanSkipChecks bool `json:"canSkipChecks,omitempty"`
+	// HeldAt is when the run went back in line on hold (Unix ms); the page
+	// says why and offers Resume.
+	HeldAt int64 `json:"heldAt,omitempty"`
 	// Where is where a requeued run's checks ran last time, if known.
 	Where    *Where `json:"where"`
 	QueuedAt int64  `json:"queuedAt"`
@@ -384,4 +410,6 @@ type DashboardState struct {
 	// Devices is each machine's slots in use, this machine first; empty
 	// without a workers file, when the page counts this machine's slots.
 	Devices []DeviceView `json:"devices"`
+	// Version is what the server was built as.
+	Version VersionView `json:"version"`
 }

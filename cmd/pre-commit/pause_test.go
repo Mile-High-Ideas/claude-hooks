@@ -63,7 +63,7 @@ func TestPauseFreezesARunningStepAndResumeContinuesIt(t *testing.T) {
 	}()
 	t.Cleanup(func() {
 		control.resumeAll()
-		control.killAll()
+		control.endCommands([]*exec.Cmd{cmd}, time.Second)
 		t.Logf("the step ended: %v", <-done)
 	})
 	waitFor(t, func() bool { return fileSize(ticks) > 0 })

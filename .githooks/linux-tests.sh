@@ -80,7 +80,16 @@ git -C "$dir" fetch -q origin "+$ref:refs/linux-tests/current" &&
   git -C "$dir" clean -fdq || exit 1
 cd "$dir" || exit 1
 worker_apply_slot_limits "$slots"
-go test ./... </dev/null
+# In a control group with a ceiling on processes, memory and time, so a test
+# that starts processes without end stops itself and not the worker, and
+# nothing it started outlives it, whatever session it moved to.
+limit=(systemd-run --user --scope --quiet --collect -p TasksMax=3000 -p MemoryMax=16G -p MemorySwapMax=0 -p RuntimeMaxSec=900)
+if "${limit[@]}" true 2>/dev/null; then
+  "${limit[@]}" go test ./... </dev/null
+else
+  echo "[linux-tests] no systemd user session here: only a time limit applies"
+  timeout --kill-after=10 900 go test ./... </dev/null
+fi
 EOF
 }
 

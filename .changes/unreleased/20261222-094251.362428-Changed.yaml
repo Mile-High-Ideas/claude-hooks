@@ -1,0 +1,3 @@
+kind: Changed
+body: pre-commit's changelog check accepts changie fragments (`.yaml`) in `changelog.globalDir`
+time: 2026-12-22T09:42:51.362428-07:00

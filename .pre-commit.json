@@ -19,14 +19,13 @@
     "goMissingTestsCheck": true
   },
   // Global mode: every commit that touches non-excluded files needs at
-  // least one fragment under .changelog/*.txt at the repo root.
+  // least one changie fragment (`changie new`, see README.md).
   "changelog": {
     "mode": "global",
-    "globalDir": ".changelog"
+    "globalDir": ".changes/unreleased"
   },
   // Files that don't require a changelog entry.
   "changelogExclude": [
-    "^\\.changelog/",
     "^\\.github/",
     "^\\.githooks/",
     "^\\..+",

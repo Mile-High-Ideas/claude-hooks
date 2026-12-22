@@ -72,11 +72,17 @@ func getChangelogApps(config ChangelogConfig, apps map[string]AppConfig) map[str
 	return filtered
 }
 
+// isGlobalFragment accepts changelog-add's .txt fragments and changie's .yaml
+// ones, so globalDir can point at a changie unreleased directory.
+func isGlobalFragment(file string) bool {
+	return strings.HasSuffix(file, ".txt") || strings.HasSuffix(file, ".yaml")
+}
+
 // checkGlobalChangelog checks for a single changelog fragment in the global directory
 func checkGlobalChangelog(stagedFiles []string, changelogDir string) error {
 	fragmentCount := 0
 	for _, file := range stagedFiles {
-		if strings.HasPrefix(file, changelogDir+"/") && strings.HasSuffix(file, ".txt") {
+		if strings.HasPrefix(file, changelogDir+"/") && isGlobalFragment(file) {
 			fragmentCount++
 		}
 	}
@@ -88,8 +94,13 @@ func checkGlobalChangelog(stagedFiles []string, changelogDir string) error {
 		fmt.Println()
 		fmt.Println("You're making changes that require a changelog entry.")
 		fmt.Println()
-		fmt.Println("   Add an entry using Conventional Commits format:")
-		fmt.Println("   changelog-add 'type: description'")
+		if _, err := os.Stat(".changie.yaml"); err == nil {
+			fmt.Println("   Add an entry with changie:")
+			fmt.Println("   changie new")
+		} else {
+			fmt.Println("   Add an entry using Conventional Commits format:")
+			fmt.Println("   changelog-add 'type: description'")
+		}
 		fmt.Println()
 		fmt.Println("To skip this check temporarily, use:")
 		fmt.Println("   SKIP_CHANGELOG_CHECK=1 git commit")

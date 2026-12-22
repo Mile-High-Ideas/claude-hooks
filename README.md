@@ -107,6 +107,21 @@ make build-smart-lint
 make clean
 ```
 
+## Versions and changelog
+
+Releases are dated: `v0.20261222.3` is the third release of December 22, 2026 (UTC). [CHANGELOG.md](CHANGELOG.md) lists them back to the first one with the commit queue dashboard. `commit-queue version` prints the version a binary was built as. A local `just` build says how far it is from a release, such as `v0.20261222.3-2-g0e66a63-dirty`.
+
+Every change to Go code needs a changelog entry, which the pre-commit hook checks:
+
+```bash
+brew install changie
+changie new --kind Fixed --body "The dashboard no longer ..."
+```
+
+Pass `--interactive=false` from a script or an agent. Write the entry for someone who uses the tools, and leave the pull request number out: the release fills it in. Commit the file it writes to `.changes/unreleased/`.
+
+Merging to `main` releases (`.github/workflows/auto-release.yml`). The workflow picks the version, turns the unreleased entries into `.changes/<version>.md`, regenerates `CHANGELOG.md`, builds the binaries as that version, and pushes the changelog commit to `main` with the version's tag. A merge that brings no entry is still released, with the pull request's title as its entry. Never edit `CHANGELOG.md` by hand: fix the file in `.changes/` and run `changie merge`. `scripts/check-changelog.sh` checks that the changelog is up to date and that every release has an entry; CI runs it on every pull request. The `.txt` files in `.changelog/` are entries from before changie; nothing reads them.
+
 ## License
 
 MIT

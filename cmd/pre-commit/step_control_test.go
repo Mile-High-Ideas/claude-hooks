@@ -141,26 +141,21 @@ func TestASkippedSuiteNeverStarts(t *testing.T) {
 	}
 }
 
-func TestKillAllEndsTrackedGroups(t *testing.T) {
+// A suite the stop ended has failed, and its retry must not start it again.
+func TestNothingStartsOnceTheRunIsStopping(t *testing.T) {
 	control, _ := useSteps(t)
-	cmd := exec.Command("sleep", "60")
-	startInOwnProcessGroup(cmd)
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
+	started := filepath.Join(t.TempDir(), "started")
+	control.beginStopping()
+
+	_, err := control.runCaptured("Tests web", exec.Command("touch", started))
+	if !errors.Is(err, errRunStopping) {
+		t.Errorf("err = %v, want errRunStopping", err)
 	}
-	untrack := control.track("End-to-end tests web", cmd)
-	defer untrack()
-
-	control.killAll()
-
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
-	select {
-	case err := <-done:
-		t.Logf("group ended: %v", err)
-	case <-time.After(3 * time.Second):
-		_ = cmd.Process.Kill()
-		t.Fatal("killAll left the group running")
+	if _, err := runWithTimeout("", "", nil, time.Second, "touch", started); !errors.Is(err, errRunStopping) {
+		t.Errorf("err = %v, want errRunStopping", err)
+	}
+	if _, err := os.Stat(started); err == nil {
+		t.Error("a command started while the run was stopping")
 	}
 }
 

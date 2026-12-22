@@ -45,12 +45,7 @@ func TestStopEndsARunningCommitAndEverythingUnderIt(t *testing.T) {
 	writeFile(t, filepath.Join(repo, "a.txt"), "a\n")
 	git(t, repo, "add", "a.txt")
 
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	runner := exec.Command(self, "run", "stopme", repo, "-m", "feat: never lands")
-	runner.Env = append(os.Environ(), "COMMIT_QUEUE_TEST_AS_COMMAND=1")
+	runner := exec.Command(builtBinary(t, "commit-queue"), "run", "stopme", repo, "-m", "feat: never lands")
 	if err := runner.Start(); err != nil {
 		t.Fatal(err)
 	}

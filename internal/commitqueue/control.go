@@ -18,6 +18,8 @@ type RunControl struct {
 	// RequeueAt, when above zero, makes the runner's next stop a trip back
 	// to the line, to this position, instead of the end of the run.
 	RequeueAt int `json:"requeueAt,omitempty"`
+	// RequeueHeld makes that trip end on hold (Ticket.HeldAt).
+	RequeueHeld bool `json:"requeueHeld,omitempty"`
 	// Skip names steps the run's pre-commit check should skip.
 	Skip []string `json:"skip,omitempty"`
 	// Target is where the run's checks should run: TargetLocal or a
@@ -27,6 +29,9 @@ type RunControl struct {
 	// milliseconds). Its pre-commit check freezes the processes of its
 	// running steps and starts no new step until the run is resumed.
 	PausedAt int64 `json:"pausedAt,omitempty"`
+	// SkipChecks lets the commit through without its remaining checks
+	// (Queue.SkipChecks).
+	SkipChecks bool `json:"skipChecks,omitempty"`
 }
 
 // Paused reports whether the run was asked to pause.
@@ -71,18 +76,21 @@ func readControl(path string) (RunControl, error) {
 
 // UpdateControl changes ref's control under the queue lock.
 func (q *Queue) UpdateControl(ref RunRef, change func(*RunControl)) error {
-	return q.withLock(func() error {
-		path := q.ControlPath(ref)
-		ctl, err := readControl(path)
-		if err != nil {
-			return err
-		}
-		change(&ctl)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return fmt.Errorf("commitqueue: create control dir: %w", err)
-		}
-		return replaceJSON(path, ctl)
-	})
+	return q.withLock(func() error { return q.updateControlLocked(ref, change) })
+}
+
+// updateControlLocked is UpdateControl for a caller that holds the lock.
+func (q *Queue) updateControlLocked(ref RunRef, change func(*RunControl)) error {
+	path := q.ControlPath(ref)
+	ctl, err := readControl(path)
+	if err != nil {
+		return err
+	}
+	change(&ctl)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("commitqueue: create control dir: %w", err)
+	}
+	return replaceJSON(path, ctl)
 }
 
 // ClearControl removes ref's control file, as its runner does when the run
@@ -91,21 +99,30 @@ func (q *Queue) ClearControl(ref RunRef) error {
 	return removeIfExists(q.ControlPath(ref))
 }
 
-// TakeRequeue returns the position a requeue asked for and clears it, or 0
-// when none was asked.
-func (q *Queue) TakeRequeue(ref RunRef) (int, error) {
-	position := 0
+// Requeued is the trip back to the line that a requeue asked for.
+type Requeued struct {
+	// Position is where in the line, or 0 when no requeue was asked.
+	Position int
+	// Hold is whether the run waits there until Resume.
+	Hold bool
+}
+
+// TakeRequeue returns what a requeue asked for, and clears it.
+func (q *Queue) TakeRequeue(ref RunRef) (Requeued, error) {
+	var asked Requeued
 	err := q.UpdateControl(ref, func(ctl *RunControl) {
-		position = ctl.RequeueAt
-		ctl.RequeueAt = 0
+		asked = Requeued{Position: ctl.RequeueAt, Hold: ctl.RequeueHeld}
+		ctl.RequeueAt, ctl.RequeueHeld = 0, false
 	})
-	return position, err
+	return asked, err
 }
 
 // Requeue sends a running run back to the line at position: its commit is
 // aborted and its slot freed, as by Stop, and its runner then waits again
 // from that place and reruns the commit when served. Only a run that holds a
-// slot can be requeued.
+// slot can be requeued. When no other waiter could use what it gives up, it
+// would be served again at once and only lose its progress, so it goes back on
+// hold instead (Stopped.OnHold) until Resume.
 func (q *Queue) Requeue(ref RunRef, position int) (Stopped, error) {
 	if position < 1 {
 		return Stopped{}, fmt.Errorf("commitqueue: position must be 1 or more, got %d", position)
@@ -117,13 +134,25 @@ func (q *Queue) Requeue(ref RunRef, position int) (Stopped, error) {
 	if !target.Held {
 		return Stopped{}, fmt.Errorf("%w: %s is waiting, not running; move it instead", ErrNotRunning, ref.Name)
 	}
-	if err := q.UpdateControl(ref, func(ctl *RunControl) { ctl.RequeueAt = position }); err != nil {
+	hold := false
+	err = q.withLock(func() error {
+		taker, err := q.someoneCanReplace(ref)
+		if err != nil {
+			return err
+		}
+		hold = !taker
+		return q.updateControlLocked(ref, func(ctl *RunControl) {
+			ctl.RequeueAt, ctl.RequeueHeld = position, hold
+		})
+	})
+	if err != nil {
 		return Stopped{}, err
 	}
 	stopped, err := q.Stop(ref.Name, ref.Repo)
 	if err != nil {
 		_, _ = q.TakeRequeue(ref)
 	}
+	stopped.OnHold = hold
 	return stopped, err
 }
 
@@ -188,13 +217,18 @@ func (q *Queue) Pause(ref RunRef) error {
 	})
 }
 
-// Resume lets a paused run go on from where it was frozen. Resuming a run
-// that is not paused changes nothing.
+// Resume lets a paused run go on from where it was frozen, and a run on hold
+// in the line take its turn. Resuming any other run changes nothing.
 func (q *Queue) Resume(ref RunRef) error {
 	if _, err := q.stopTarget(ref.Name, ref.Repo); err != nil {
 		return err
 	}
-	return q.UpdateControl(ref, func(ctl *RunControl) { ctl.PausedAt = 0 })
+	return q.withLock(func() error {
+		if err := q.releaseHold(ref); err != nil {
+			return err
+		}
+		return q.updateControlLocked(ref, func(ctl *RunControl) { ctl.PausedAt = 0 })
+	})
 }
 
 // ReadControlByKey reads the control of the run name in the repository with

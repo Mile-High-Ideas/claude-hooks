@@ -20,6 +20,8 @@ type Stopped struct {
 	Held bool
 	Slot int
 	PID  int
+	// OnHold is true when a requeue puts the run back in line on hold.
+	OnHold bool
 }
 
 // Stop asks the runner of name in repo to stop: a run holding a slot aborts

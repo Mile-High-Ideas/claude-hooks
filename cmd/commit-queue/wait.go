@@ -11,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/milehighideas/claude-hooks/internal/commitqueue"
 )
 
 // finishedRun is one exit file written after a wait began.
@@ -35,7 +37,9 @@ func waitForExits(all bool, poll time.Duration, out io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	runs, err := waitForNewExits(ctx, pattern, time.Now(), poll)
+	told := map[string]bool{}
+	noteHeld := func() { sayHeld(os.Stderr, q, repo, all, told) }
+	runs, err := waitForNewExits(ctx, pattern, time.Now(), poll, noteHeld)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -47,9 +51,10 @@ func waitForExits(all bool, poll time.Duration, out io.Writer) int {
 }
 
 // waitForNewExits polls pattern until some file matches with a
-// modification time after since.
-func waitForNewExits(ctx context.Context, pattern string, since time.Time, poll time.Duration) ([]finishedRun, error) {
+// modification time after since. It calls look before each check.
+func waitForNewExits(ctx context.Context, pattern string, since time.Time, poll time.Duration, look func()) ([]finishedRun, error) {
 	for {
+		look()
 		runs, err := exitsSince(pattern, since)
 		if err != nil || len(runs) > 0 {
 			return runs, err
@@ -59,6 +64,22 @@ func waitForNewExits(ctx context.Context, pattern string, since time.Time, poll 
 			return nil, ctx.Err()
 		case <-time.After(poll):
 		}
+	}
+}
+
+// sayHeld names, once each, the runs being waited for that are on hold, so a
+// wait that cannot end by itself says so.
+func sayHeld(w io.Writer, q *commitqueue.Queue, repo repoInfo, all bool, told map[string]bool) {
+	snap, err := q.Snapshot()
+	if err != nil {
+		return
+	}
+	for _, t := range snap.Waiting {
+		if t.HeldAt == 0 || told[t.ID] || (!all && t.Repo != repo.CommonDir) {
+			continue
+		}
+		told[t.ID] = true
+		say(w, "[commit-queue] %s is on hold and will not run until someone runs: commit-queue resume %s\n", t.Name, t.Name)
 	}
 }
 

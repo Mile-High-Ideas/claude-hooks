@@ -13,15 +13,6 @@ import (
 	"github.com/milehighideas/claude-hooks/internal/commitqueue"
 )
 
-// TestMain lets a git hook in these tests run this test binary as the
-// commit-queue command, so the hook exercises the real gate.
-func TestMain(m *testing.M) {
-	if os.Getenv("COMMIT_QUEUE_TEST_AS_COMMAND") == "1" {
-		os.Exit(dispatch(os.Args[1:], os.Stdout, os.Stderr))
-	}
-	os.Exit(m.Run())
-}
-
 // chdir moves the test into dir and back afterwards.
 func chdir(t *testing.T, dir string) {
 	t.Helper()
@@ -103,11 +94,7 @@ func TestRequireInAHookAcceptsOnlyQueuedCommits(t *testing.T) {
 	isolate(t)
 	commitIdentity(t)
 	repo := newRepo(t)
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatalf("executable: %v", err)
-	}
-	hook := "#!/bin/sh\nCOMMIT_QUEUE_TEST_AS_COMMAND=1 exec '" + self + "' require\n"
+	hook := "#!/bin/sh\nexec '" + builtBinary(t, "commit-queue") + "' require\n"
 	writeFile(t, filepath.Join(repo, ".git", "hooks", "pre-commit"), hook)
 	agentShell(t, true)
 

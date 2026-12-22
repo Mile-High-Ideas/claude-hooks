@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/milehighideas/claude-hooks/internal/commitqueue"
+	"github.com/milehighideas/claude-hooks/internal/proctree"
 )
 
 // ControlEnv names the variable commit-queue sets to this run's control
@@ -37,11 +38,19 @@ type stepControl struct {
 	// e2eGrace is the same for an e2e suite (e2eSkipGrace).
 	e2eGrace time.Duration
 
-	mu      sync.Mutex
-	readAt  time.Time
-	skip    []string
-	running map[string][]*exec.Cmd
-	skipped map[string]bool
+	mu     sync.Mutex
+	readAt time.Time
+	skip   []string
+	// skipAll is the control file's request to skip every remaining check.
+	skipAll bool
+	// skippedByAll is true once skipAll kept a step from running or ended one.
+	skippedByAll bool
+	running      map[string][]*exec.Cmd
+	skipped      map[string]bool
+	// stopping is true once this run is being stopped: nothing starts then.
+	stopping bool
+	// ending counts the skipped steps whose processes are still being ended.
+	ending sync.WaitGroup
 
 	// pause is the state of a pause asked through the control file.
 	pause pauseState
@@ -64,8 +73,14 @@ func newStepControl(path string, fixed []string) *stepControl {
 var steps = newStepControl(os.Getenv(ControlEnv), commitqueue.SplitSkip(os.Getenv(commitqueue.SkipEnv)))
 
 // skipRequested reports whether step, or a group it belongs to ("Tests"
-// for "Tests web"), is on the skip list.
+// for "Tests web"), is on the skip list, or every check is to be skipped.
 func (c *stepControl) skipRequested(step string) bool {
+	if c.skipAllRequested() {
+		c.mu.Lock()
+		c.skippedByAll = true
+		c.mu.Unlock()
+		return true
+	}
 	for _, name := range c.skipList() {
 		if step == name || strings.HasPrefix(step, name+" ") {
 			return true
@@ -118,16 +133,46 @@ func (c *stepControl) runCaptured(step string, cmd *exec.Cmd) (string, error) {
 	cmd.Stdout = &output
 	cmd.Stderr = &output
 	startInOwnProcessGroup(cmd)
-	if err := cmd.Start(); err != nil {
+	untrack, err := c.start(step, cmd)
+	if err != nil {
 		return "", err
 	}
-	untrack := c.track(step, cmd)
-	err := cmd.Wait()
+	err = cmd.Wait()
 	untrack()
+	proctree.EndGroup(cmd.Process.Pid, c.grace)
 	if c.wasSkipped(step) {
 		return stripANSI(output.String()), errStepSkipped
 	}
 	return stripANSI(output.String()), err
+}
+
+// errRunStopping is returned for a command that would have started after the
+// run was told to stop. Without it a suite ended by the stop, which looks like
+// a failure, was started again by its retry and outlived the run.
+var errRunStopping = errors.New("the run is being stopped")
+
+// start starts cmd and tracks it for step, unless the run is being stopped.
+// Both happen under the lock beginStopping takes, so a command either runs by
+// the time the run's processes are listed, or never starts.
+func (c *stepControl) start(step string, cmd *exec.Cmd) (func(), error) {
+	c.mu.Lock()
+	if c.stopping {
+		c.mu.Unlock()
+		return nil, errRunStopping
+	}
+	err := cmd.Start()
+	c.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	return c.track(step, cmd), nil
+}
+
+// beginStopping makes every later start fail.
+func (c *stepControl) beginStopping() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stopping = true
 }
 
 // track records cmd as running for step until the returned func is called.
@@ -159,7 +204,7 @@ func (c *stepControl) wasSkipped(step string) bool {
 }
 
 // endSkippedSteps ends every running step now on the skip list: SIGTERM to
-// its process groups, then SIGKILL after its grace. The running steps are
+// all its processes, then SIGKILL after its grace. The running steps are
 // copied first: skipRequested may reread the control file, and the map
 // must not be ranged over while track changes it.
 func (c *stepControl) endSkippedSteps() {
@@ -179,9 +224,13 @@ func (c *stepControl) endSkippedSteps() {
 		cmds := slices.Clone(c.running[step])
 		c.skipped[step] = true
 		c.mu.Unlock()
-		c.endGroups(cmds, c.graceFor(step))
+		c.endCommands(cmds, c.graceFor(step))
 	}
 }
+
+// stopGrace is how long the checks get between SIGTERM and SIGKILL when the
+// run is stopped: less than commit-queue gives this process.
+const stopGrace = 15 * time.Second
 
 // e2eSkipGrace is how long a skipped e2e suite gets after SIGTERM: its
 // teardown stops the servers it started (a web server, a local backend, an
@@ -197,34 +246,21 @@ func (c *stepControl) graceFor(step string) time.Duration {
 	return c.grace
 }
 
-// endGroups sends each group SIGTERM, and SIGKILL after grace.
-func (c *stepControl) endGroups(cmds []*exec.Cmd, grace time.Duration) {
-	if len(cmds) == 0 {
+// endCommands ends cmds, in the background, with everything they started,
+// whatever process group it is in now.
+func (c *stepControl) endCommands(cmds []*exec.Cmd, grace time.Duration) {
+	var pids []int
+	for _, cmd := range cmds {
+		pids = append(pids, cmd.Process.Pid)
+	}
+	if len(pids) == 0 {
 		return
 	}
-	for _, cmd := range cmds {
-		_ = terminateProcessGroup(cmd)
-		_ = continueProcessGroup(cmd)
-	}
+	c.ending.Add(1)
 	go func() {
-		time.Sleep(grace)
-		for _, cmd := range cmds {
-			_ = killProcessGroup(cmd)
-		}
+		defer c.ending.Done()
+		proctree.End(pids, grace)
 	}()
-}
-
-// killAll kills every tracked process group, for a pre-commit run that is
-// itself being stopped: groups of their own do not get the signal that
-// stopped it.
-func (c *stepControl) killAll() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, cmds := range c.running {
-		for _, cmd := range cmds {
-			_ = killProcessGroup(cmd)
-		}
-	}
 }
 
 // watch ends skipped steps as skips arrive, every refresh (at least every
@@ -248,17 +284,33 @@ func (c *stepControl) watch(done <-chan struct{}) {
 	}
 }
 
-// stopTrackedGroupsOnSignal makes SIGINT, SIGTERM and SIGHUP (a remote
-// run whose ssh link dropped) end every tracked process group before this
-// process exits with the conventional code. A pause in effect is lifted
+// endOwnChildren ends every process under this one within about grace. Checks
+// that do not go through start (a linter, say) may still start one while the
+// others end, so it looks again, a few times at most.
+func endOwnChildren(grace time.Duration) {
+	deadline := time.Now().Add(grace)
+	for range 5 {
+		children := proctree.Children(os.Getpid())
+		if len(children) == 0 {
+			return
+		}
+		proctree.End(children, max(0, time.Until(deadline)))
+	}
+}
+
+// stopChecksOnSignal makes SIGINT, SIGTERM and SIGHUP end every process under
+// this one before it exits with the conventional code: checks have process
+// groups of their own, which do not get the signal that stopped it. Each gets
+// its time to clean up, and nothing new starts. A pause in effect is lifted
 // first, so frozen checks can act on the signals they are sent.
-func stopTrackedGroupsOnSignal() {
+func stopChecksOnSignal() {
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
 		sig := <-sigs
+		steps.beginStopping()
 		steps.resumeAll()
-		steps.killAll()
+		endOwnChildren(stopGrace)
 		code := 130
 		switch sig {
 		case syscall.SIGTERM:

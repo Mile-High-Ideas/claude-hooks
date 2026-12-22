@@ -21,6 +21,9 @@ commit-queue wait
 commit-queue status
 commit-queue status --json
 
+# The version this binary was built as; status prints it too.
+commit-queue version
+
 # Hold a slot for work that is not one git commit, then free it.
 commit-queue acquire verify-12          # owner: the calling shell
 commit-queue acquire verify-12 --pid $$ # or any long-lived process
@@ -61,6 +64,7 @@ commit-queue requeue issue-12         # abort a running commit and put it back a
 commit-queue requeue issue-12 1       # ... or at any position; it reruns when served
 commit-queue swap issue-12 hotfix-3   # hotfix-3 takes issue-12's slot; issue-12 goes to #2
 commit-queue skip issue-12 "Tests mobile" "End-to-end tests"
+commit-queue skip issue-12 --all        # let it commit without its remaining checks
 commit-queue pause issue-12           # freeze a running commit's checks; it keeps its slot
 commit-queue resume issue-12          # let it go on from where it stopped
 ```
@@ -69,8 +73,8 @@ commit-queue resume issue-12          # let it go on from where it stopped
   every waiter sorts by, older binaries included. A reorder hands the
   existing values out again in the new order, and `enqueuedAt` keeps each
   run's real arrival, so wait times stay true.
-- **Stop.** The runner gets SIGTERM. It ends the commit's whole process
-  group (SIGTERM, then SIGKILL after 10s), so a check's servers and workers
+- **Stop.** The runner gets SIGTERM. It ends the commit with every process
+  under it (SIGTERM, then SIGKILL after 20s), so a check's servers and workers
   do not outlive it, frees the slot and writes exit code 130. Only a
   `commit-queue` process is signalled: a slot taken with `acquire` belongs
   to a shell, and is refused (use `release`).
@@ -78,6 +82,12 @@ commit-queue resume issue-12          # let it go on from where it stopped
   the commit again from the start when served. The log shows
   `[run-commit] requeued: back in line at #N`, and the dashboard starts the
   run's card over. A runner older than this feature just stops.
+  When no other waiter could take its place (the line is empty, or everyone in
+  it is on hold or pinned to another, busy target), the run would start over at
+  once and only lose its progress. It goes back in line **on hold** instead: it
+  is passed over, holds nobody up, and runs once someone resumes it with
+  **Resume** on its row or `commit-queue resume <name>`. `status` says so on its
+  line, and `commit-queue wait` prints it once.
 - **Skip.** Steps are matched by the names on the dashboard: `Tests mobile`,
   or a group, `Tests`, for every step under it. A step that has not started
   prints as skipped and never runs. A test, oracle or e2e suite that is
@@ -86,6 +96,28 @@ commit-queue resume issue-12          # let it go on from where it stopped
   leave half-written files staged. The CLI refuses an agent's shell
   (`CLAUDECODE` or `AI_AGENT` set), as `commit-queue require` does: skipping
   a check is the person's call.
+- **Skip all checks.** `commit-queue skip <name> --all`, or **Skip all
+  checks** on the dashboard (which asks for a second click), lets a commit
+  through as git's `--no-verify` does. The run exits with git's own result, so
+  `wait` prints `<name>: 0` for a commit that was made, and the dashboard shows
+  a success marked **checks skipped**, in the history too. An agent's shell is
+  refused, as with every skip.
+  - A **waiting** run commits what is staged at once, without waiting for a
+    slot. No check runs: nothing is formatted or generated.
+  - A **running** one starts no further step and ends its test, oracle and e2e
+    suites, as a skip of each does. Another check that is running, such as a
+    formatter, finishes, so nothing is left half written; its result no longer
+    matters. A step that had failed stays failed in the timeline but does not
+    block the commit. A skipped or ended suite records no pass.
+  - A hook's checks outside `pre-commit` cannot be skipped. They run on, and if
+    the hook fails, the runner makes the commit with `--no-verify` from what was
+    staged when the checks began, unless HEAD has moved. The same happens when
+    the hook's `pre-commit` is older than this feature.
+  - On a worker, the request travels as every mid-run skip does (see "Remote
+    worker pool"), so the dashboard offers it only where the hook keeps the
+    worker's control file current.
+  - A run queued by an older `commit-queue`, and a slot held with `acquire`,
+    refuse it.
 - **Skip e2e.** Every waiting run of a repo whose `.pre-commit.json` turns on
   `features.e2e` has a **Skip e2e** toggle (**Run e2e** takes it back), and `commit-queue run --skip-e2e <name> ...` asks the same
   from the start; an agent's shell is refused it, as with `skip`. It skips
@@ -97,7 +129,7 @@ commit-queue resume issue-12          # let it go on from where it stopped
 
   A running run gets the toggle too, until its e2e is over. A suite not yet
   started never starts (also one still waiting for the e2e lock). A running
-  one gets SIGTERM on its whole process group, then SIGKILL after 20s, which
+  one gets SIGTERM with everything it started, then SIGKILL after 20s, which
   gives its teardown time to stop the servers it started. It is reported as
   skipped, not failed, records no pass, and the commit goes on with its other
   checks. A suite that already finished keeps its result. On a run whose
@@ -126,6 +158,42 @@ commit-queue resume issue-12          # let it go on from where it stopped
   same control-file copy as a mid-run skip (`liveSkips`); without it the
   dashboard offers no Pause for that run. On Windows nothing is frozen, and a
   pause only holds back steps that have not started.
+
+What "every process under it" means, for a stop, a requeue, a swap, a skip and
+a suite's timeout:
+
+- Descent decides, never a process name: the commit (or the step), its children,
+  theirs, and so on, also those in a process group or session of their own.
+- So do the process groups made in that tree: a process whose parent has ended
+  is no longer below the run, but is still in the group it was started in.
+- The tree is frozen while it is read, so nothing in it is missed. A process
+  is signalled again only if it is still the same one, by its start time.
+- A process that has left both is not touched: its parent ended and it leads a
+  session of its own. Shared daemons (adb, watchman, Gradle) do that on purpose.
+  A suite that starts something to outlive it, such as an emulator the next run
+  reuses, must start it that way too, or it ends with the run.
+- When a test or e2e suite ends by itself, what it left in its own process group
+  is ended too, such as the helper of a database it closed.
+- pre-commit starts nothing new once it is being stopped, so a suite the stop
+  ended is not started again by its retry.
+
+If the runner itself dies (a crash, a SIGKILL, a closed terminal), nothing is
+left to end its commit, and the queue gives its slot to the next run. That run
+ends the dead runner's commit the same way before its own checks start, from the
+note each runner keeps in `<state>/commits/`, and its log says
+`the runner of <name> is gone`. It does so only when the runner's process is
+certainly gone and the commit's is certainly the one noted, by process id and
+start time; when it cannot tell, it leaves both alone. With no next run, the commit goes on to its end.
+
+On a worker, sshd sends a run nothing when the connection closes, so the run
+used to go on for a commit that was over. `worker_acquire_slot` now starts
+`commit-queue worker end-with`, which watches the connection and ends the run
+when it closes. This needs a `commit-queue` on the worker that has the command;
+with an older one the run goes on as before.
+
+Windows has none of this: there a stop or a skip ends only the process the queue
+or `pre-commit` started, not what that started, and a dead runner's commit is
+left to end by itself.
 
 These requests travel in `<state>/control/<repo>/<name>.json`. The runner
 passes its path to the hooks as `COMMIT_QUEUE_CONTROL`, and removes it when
@@ -367,10 +435,12 @@ commit-queue dashboard --once          # print the bottleneck summary and exit
 
 One page that refreshes every two seconds:
 
+- **Version:** the version the server was built as, next to the title; click it for the changelog. When another build has replaced the binary since the server started, it says so: restart the dashboard to run it.
 - **Running:** each commit step by step against typical times, with a timeline. Slots taken with `acquire` show too, though they have no log.
 - **Waiting:** the line in serving order, with position, repo and wait time. With a workers file, a target menu on each waiting run picks where its checks run (see "Targets and scheduling"). Drag rows, or use ↑ ↓, to reorder; drop one on a running commit to swap them; Cancel takes a run out of the line.
 - **Running cards:** Stop and Back in line (each asks for a second click), Pause / Resume (with a **paused** badge counting the time), and a skip button on each running or upcoming step.
 - **Recently finished:** results, time in slot, and whether the app test suites ran in parallel or one after another (`testConfig.parallel`).
+- **Why a suite runs:** each e2e suite's step says which of its paths the commit changed and how many files, such as "apps/mobile (6 files), packages/backend (9 files); 3 ignored" (see `ignore` in [pre-commit](pre-commit.md#end-to-end-tests)).
 - **Upcoming steps:** a running commit's card lists the checks it has still to do. They come from the repository's newest finished run and from the run's own `.pre-commit.json`: a check its config turned off, and an e2e or oracle suite whose paths the commit does not touch, are left out, and a check that has never run is listed with no time estimate. Per-app steps (`Tests web`) come from the older run only.
 - **Reports:** every run whose pre-commit announced a report folder (`Reports will be written to: …`) gets a Reports button, on its running card and its row under Recently finished. It opens the run's `analysis-reports/<branch>_<stamp>/` folder grouped by check, checks that wrote `findings.txt` first: text shown inline (the last 1 MB of a long one, terminal colors stripped), screenshots and videos previewed, HTML reports in a sandboxed frame. Expanding a finished run lists the checks that wrote findings. Each step in a run's step list and timeline has its own report button once its report is written (red when it wrote findings), which opens the viewer on that step's report. While a run is still going the open viewer reloads its file list every few seconds, and a folder that is not there yet reads "Reports are still on their way from <runner>" (a remote run, whose reports its runner copies back) instead of "no longer exists", which is kept for finished runs. The folder is read where the run left it, so a removed worktree takes its reports with it.
 - **Bottlenecks:** p50/p95 per step over the last N runs, and slot time split by test mode.

@@ -54,6 +54,8 @@ var (
 	slotHandedLine    = jsPattern(`^\[commit-slot\] (\S+) handed slot-(\d+) back; its checks run on (.+)$`)
 	requeuedLine      = jsPattern(`^\[run-commit\] requeued: back in line at #\d+$`)
 	skippingLine      = jsPattern(`^\[run-commit\] skipping on request: (.+)$`)
+	checksSkippedLine = jsPattern(`^(\[run-commit\] all checks|\s*⏩ all remaining checks) skipped on request`)
+	reasonLine        = jsPattern(`^\s*ℹ (.+?) runs for: (.+)$`)
 	skippedStepLine   = jsPattern(`^\s*⏩ (.+?) skipped on request`)
 	stepStartLine     = jsPattern(`^\s*▶ (\d{2}:\d{2}:\d{2}) (.+?)\s*$`)
 	// The warning icon may or may not carry its emoji variation selector.
@@ -135,6 +137,17 @@ func applyLine(log *ParsedLog, line string) {
 		}
 		return
 	}
+	if m := reasonLine.FindStringSubmatch(line); m != nil {
+		if log.Reasons == nil {
+			log.Reasons = map[string]string{}
+		}
+		log.Reasons[m[1]] = m[2]
+		return
+	}
+	if checksSkippedLine.MatchString(line) {
+		log.ChecksSkipped = true
+		return
+	}
 	if m := skippedStepLine.FindStringSubmatch(line); m != nil {
 		addSkippedOnRequest(log, m[1])
 		return
@@ -194,6 +207,8 @@ func startNewAttempt(log *ParsedLog) {
 	log.Requeues++
 	log.Slot = nil
 	log.SkippedOnRequest = nil
+	log.ChecksSkipped = false
+	log.Reasons = nil
 	log.Released = false
 	log.Steps = nil
 	log.ReportSlug = nil

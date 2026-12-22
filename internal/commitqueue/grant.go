@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"time"
 )
 
@@ -22,7 +23,8 @@ type Reclaimed struct {
 // or an error occurs. Callers are served strictly in arrival order. onWait,
 // if set, is called once with the caller's position (1 = next) when it has
 // to wait at all. onReclaim, if set, is called for each dead or stale entry
-// removed while waiting.
+// removed while waiting. A caller with CanSkipChecks whose checks someone
+// asked to skip leaves the line with ErrChecksSkipped.
 func (q *Queue) Acquire(ctx context.Context, c Caller, onWait func(position int), onReclaim func(Reclaimed)) (Slot, error) {
 	if c.Name == "" {
 		return Slot{}, fmt.Errorf("commitqueue: caller has no name")
@@ -77,6 +79,11 @@ func (q *Queue) enqueue(c Caller) (Ticket, []Reclaimed, error) {
 		PID:       c.waiterPID(),
 		QueuedAt:  now,
 		Scheduled: c.Scheduled,
+
+		CanSkipChecks: c.CanSkipChecks,
+	}
+	if c.Hold {
+		t.HeldAt = q.now().UnixMilli()
 	}
 	var reclaimed []Reclaimed
 	err := q.withLock(func() error {
@@ -118,6 +125,16 @@ func (q *Queue) tryGrant(t Ticket, c Caller) (*Slot, int, []Reclaimed, error) {
 		if position == 0 {
 			return fmt.Errorf("commitqueue: ticket for %q disappeared", c.Name)
 		}
+		if skipped, err := q.takeChecksSkip(t); err != nil || skipped {
+			return errors.Join(err, skippedError(skipped))
+		}
+		// Runs on hold are passed over: they neither take a slot nor keep one
+		// from the runs behind them.
+		waiting = slices.DeleteFunc(waiting, func(w Ticket) bool { return w.HeldAt > 0 })
+		turn := indexOfTicket(waiting, t.ID) + 1
+		if turn == 0 {
+			return nil
+		}
 		free := freeSlotNumbers(held, q.slots)
 		slot := Slot{
 			Name:      c.Name,
@@ -125,16 +142,18 @@ func (q *Queue) tryGrant(t Ticket, c Caller) (*Slot, int, []Reclaimed, error) {
 			PID:       c.slotPID(),
 			QueuedAt:  t.Arrived(),
 			StartedAt: q.now().UnixNano(),
+
+			CanSkipChecks: c.CanSkipChecks,
 		}
 		if remotes := q.currentRemotes(); len(remotes) > 0 {
 			if !q.scheduleGrant(&slot, t, waiting, held, free, remotes) {
 				return nil
 			}
 		} else {
-			if position > len(free) {
+			if turn > len(free) {
 				return nil
 			}
-			slot.Number = free[position-1]
+			slot.Number = free[turn-1]
 		}
 		if err := writeNewJSON(q.pathOf(slot), slot); err != nil {
 			// Another process took this slot first: a runner from before

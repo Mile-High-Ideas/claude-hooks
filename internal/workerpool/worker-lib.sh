@@ -9,6 +9,9 @@
 #
 #   worker_acquire_slot <root> <slots>   wait for a free slot lock; sets
 #                                        WORKER_SLOT and WORKER_LOCK
+#   worker_end_with_connection           end this run, and everything it
+#                                        started, when its ssh connection
+#                                        closes; worker_acquire_slot calls it
 #   worker_release_slot                  free it; call it from the runner's
 #                                        EXIT trap (the library sets no trap,
 #                                        so it never replaces the runner's)
@@ -34,6 +37,7 @@
 WORKER_SLOT=""
 WORKER_LOCK=""
 WORKER_CONTROL=""
+WORKER_WATCH=""
 
 worker_log() {
   echo "[worker] $*"
@@ -96,11 +100,25 @@ worker_take_over_stale_lock() {
   return "$won"
 }
 
+# sshd sends a run nothing when the Mac's end of the connection goes (a commit
+# stopped or requeued, a runner killed, a link lost), so the run would go on,
+# holding its slot, for a commit that is over. The worker's commit-queue
+# watches the connection; one too old to does nothing here. Not a job of this
+# shell, or a runner's `wait` would wait for it.
+worker_end_with_connection() {
+  [ -z "$WORKER_WATCH" ] || return 0
+  case "$(commit-queue worker 2>&1)" in *end-with*) ;; *) return 0 ;; esac
+  commit-queue worker end-with $$ </dev/null 2>/dev/null &
+  WORKER_WATCH=$!
+  disown "$WORKER_WATCH" 2>/dev/null
+}
+
 # Waits for the lowest free slot in 1..<slots>. <root> is made absolute
 # first, so the lock is found again after the run moves into its checkout.
 worker_acquire_slot() {
   local root="$1" slots="$2" n waited=0
   mkdir -p "$root" && root="$(cd "$root" && pwd -P)" || return 1
+  worker_end_with_connection
   while :; do
     for n in $(seq 1 "$slots"); do
       if worker_try_lock "$root/slot-$n.lock"; then
@@ -116,6 +134,8 @@ worker_acquire_slot() {
 }
 
 worker_release_slot() {
+  [ -n "$WORKER_WATCH" ] && kill "$WORKER_WATCH" 2>/dev/null
+  WORKER_WATCH=""
   [ -n "$WORKER_CONTROL" ] && rm -f "$WORKER_CONTROL" "$WORKER_CONTROL.tmp"
   WORKER_CONTROL=""
   # The pid file, then the directory only if nothing else is in it: a run
