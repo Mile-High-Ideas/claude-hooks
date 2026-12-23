@@ -35,7 +35,7 @@ skip_reason() {
 pick_worker() {
   local out WORKER_NAME="" WORKER_LABEL="" WORKER_OS="" WORKER_CAPABILITIES="" WORKER_REASON=""
   command -v commit-queue >/dev/null 2>&1 || { say "commit-queue is not on PATH"; return 1; }
-  out="$(commit-queue worker pick --needs linux --when-busy wait)" || {
+  out="$(commit-queue worker pick --needs linux --when-busy wait --timeout 15s)" || {
     say "no worker pool to pick a Linux worker from (commit-queue worker list says why)"
     return 1
   }

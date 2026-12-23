@@ -74,6 +74,9 @@ type CommitLine struct {
 
 // ParsedLog is everything a run log says, before times are resolved.
 type ParsedLog struct {
+	// WorkerLost says that the run ended because its worker's connection did,
+	// such as "lost connection to Tower".
+	WorkerLost string
 	QueuedAtMs *int64
 	PID        *int
 	Branch     *string

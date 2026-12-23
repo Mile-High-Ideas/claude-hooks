@@ -324,6 +324,10 @@ func failureOf(parsed ParsedLog, exitCode *int) *string {
 	if parsed.HeaderTooLong {
 		return stringPtr("commit header too long")
 	}
+	// The checks ended with the connection, and may have printed failures.
+	if parsed.WorkerLost != "" {
+		return stringPtr(parsed.WorkerLost)
+	}
 	if failed, ok := innermostFailedStep(parsed.Steps); ok {
 		if failed.Note != nil && *failed.Note != "" {
 			return stringPtr(parsed.shownAs(failed.Name) + ": " + *failed.Note)

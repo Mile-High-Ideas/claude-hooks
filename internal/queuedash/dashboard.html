@@ -1334,6 +1334,15 @@
           <div class="muted held-why">Nothing else was waiting that could take its place. Resume lets it run.</div>`;
       }
 
+      // A run pinned to a worker that does not answer waits for it, however
+      // free the rest is.
+      function downTargetNote(run, state) {
+        const target = (state.devices ?? []).find((d) => d.down && d.name === run.target);
+        if (!target) return '';
+        return ` <span class="badge warn">${esc(target.label)} doesn't answer</span>
+          <div class="muted held-why">It starts once ${esc(target.label)} answers. Pick another target or Auto to run it sooner.</div>`;
+      }
+
       function resumeHeldButton(run) {
         if (!(run.heldAt > 0)) return '';
         return `<button type="button" class="pause-run" data-repo-key="${esc(run.repoKey)}"
@@ -1853,7 +1862,7 @@
         const rows = state.waiting
           .map(
             (w, i) => `<tr class="waiter" draggable="true" data-id="${esc(w.id)}">
-    <td class="num"><span class="grip" aria-hidden="true">⋮⋮</span>${w.position}</td><td>${esc(w.name)}${whereBadge(w.where)}${e2eSkippedBadge(w)}${heldNote(w, state.generatedAt)}</td>
+    <td class="num"><span class="grip" aria-hidden="true">⋮⋮</span>${w.position}</td><td>${esc(w.name)}${whereBadge(w.where)}${e2eSkippedBadge(w)}${heldNote(w, state.generatedAt)}${downTargetNote(w, state)}</td>
     <td class="hide-sm">${esc(w.repo)}</td>
     <td class="mono hide-sm">${esc(w.branch ?? '')}</td>
     <td class="hide-sm">${esc(w.subject ?? '')}</td>
