@@ -29,22 +29,40 @@ func shareE2EIgnore(config *E2EConfig) error {
 	return nil
 }
 
-// printE2EReasons says for each suite of this system why it runs or does not,
-// before any of them starts. The commit-queue dashboard reads these lines, also
-// from a run on a worker, and shows each on its suite's step.
-func printE2EReasons(w io.Writer, files []string, suites []E2ESuite, all bool, goos string) {
+// decideSuites says for each suite of this system whether it runs, before any
+// of them starts, and returns those that do. staged is the tree of what is
+// staged, or "" when it could not be read.
+func decideSuites(w io.Writer, files []string, suites []E2ESuite, all bool, staged, goos string) []E2ESuite {
+	var selected []E2ESuite
 	for _, suite := range suites {
 		if len(suite.OS) > 0 && !slices.Contains(suite.OS, goos) {
 			continue
 		}
-		reason := suite.files().Reason(files)
-		switch {
-		case all:
-			_, _ = fmt.Fprintf(w, "  ℹ %s runs for: --all-files\n", shownAs(e2eStepName(suite)))
-		case reason.Runs():
-			_, _ = fmt.Fprintf(w, "  ℹ %s runs for: %s\n", shownAs(e2eStepName(suite)), reason)
-		default:
-			_, _ = fmt.Fprintf(w, "  ℹ %s does not run: %s\n", shownAs(e2eStepName(suite)), reason)
+		decision := e2eDecision{runs: true, reason: "--all-files"}
+		if !all {
+			decision = decideE2E(suite, files, staged)
+		}
+		printE2EDecision(w, suite, decision)
+		if decision.runs {
+			selected = append(selected, suite)
 		}
 	}
+	return selected
+}
+
+// printE2EDecision says why suite runs or does not. The commit-queue dashboard
+// reads these lines, also from a run on a worker, and shows each on its
+// suite's step.
+func printE2EDecision(w io.Writer, suite E2ESuite, decision e2eDecision) {
+	printSuiteLabels(w, []E2ESuite{suite})
+	step := shownAs(e2eStepName(suite))
+	if decision.problem != nil {
+		_, _ = fmt.Fprintf(w, "  ⚠ %s goes by its paths, its inputs could not be listed: %v\n", step, decision.problem)
+	}
+	verb := "does not run"
+	if decision.runs {
+		verb = "runs for"
+	}
+	stepLine(w, "  ℹ %s %s: %s\n", step, verb, decision.reason)
+	printChangedInputs(w, decision.changed)
 }

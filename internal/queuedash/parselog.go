@@ -58,6 +58,7 @@ var (
 	skippingLine      = jsPattern(`^\[run-commit\] skipping on request: (.+)$`)
 	checksSkippedLine = jsPattern(`^(\[run-commit\] all checks|\s*⏩ all remaining checks) skipped on request`)
 	reasonLine        = jsPattern(`^\s*ℹ (.+?) runs for: (.+)$`)
+	doesNotRunLine    = jsPattern(`^\s*ℹ (.+?) does not run: (.+)$`)
 	slotWaitLine      = jsPattern(`^\s*⏳ (.+?) waits for an e2e slot, held by (.+)$`)
 	labelLine         = jsPattern(`^\s*ℹ (.+?) is labelled: (.+)$`)
 	skippedStepLine   = jsPattern(`^\s*⏩ (.+?) skipped on request`)
@@ -154,6 +155,14 @@ func applyLine(log *ParsedLog, line string) {
 			log.Reasons = map[string]string{}
 		}
 		log.Reasons[log.stepNamed(m[1])] = m[2]
+		delete(log.RuledOut, log.stepNamed(m[1]))
+		return
+	}
+	if m := doesNotRunLine.FindStringSubmatch(line); m != nil {
+		if log.RuledOut == nil {
+			log.RuledOut = map[string]bool{}
+		}
+		log.RuledOut[log.stepNamed(m[1])] = true
 		return
 	}
 	if m := slotWaitLine.FindStringSubmatch(line); m != nil {
@@ -237,6 +246,7 @@ func startNewAttempt(log *ParsedLog) {
 	log.SkippedOnRequest = nil
 	log.ChecksSkipped = false
 	log.Reasons = nil
+	log.RuledOut = nil
 	log.SlotHolders = nil
 	log.Released = false
 	log.Steps = nil

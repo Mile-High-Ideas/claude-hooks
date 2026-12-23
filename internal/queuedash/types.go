@@ -99,6 +99,8 @@ type ParsedLog struct {
 	ChecksSkipped bool
 	// Reasons is why each suite runs, by step name.
 	Reasons map[string]string
+	// RuledOut are the suites the log says do not run, by step name.
+	RuledOut map[string]bool
 	// Labels is what to show for each suite that has a label, by step name.
 	// The log's lines use the label; every step here goes by its name.
 	Labels map[string]string
@@ -189,7 +191,9 @@ type Run struct {
 	Plan *StepPlan `json:"-"`
 	// slotHolders is ParsedLog.SlotHolders, for the steps still to come.
 	slotHolders map[string]string
-	Steps       []RunStep `json:"steps"`
+	// ruledOut is ParsedLog.RuledOut.
+	ruledOut map[string]bool
+	Steps    []RunStep `json:"steps"`
 	// Where is where the run's checks ran (Tower or Local), from its
 	// where file. A run that started without one is AssumedLocal; only a
 	// run still waiting for its first slot has nil.
