@@ -62,11 +62,15 @@ func (s *checkSignals) running(keys []string) []string {
 // finished, pass or fail.
 func (s *checkSignals) waitFor(keys []string) {
 	for _, key := range s.running(keys) {
-		s.mu.Lock()
-		ch := s.done[key]
-		s.mu.Unlock()
-		<-ch
+		<-s.finished(key)
 	}
+}
+
+// finished is closed when key, which running returned, has finished.
+func (s *checkSignals) finished(key string) <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.done[key]
 }
 
 // waitForE2EStart holds the e2e check until the checks in startAfter that

@@ -49,13 +49,23 @@ func stageGenerated(paths []string) error {
 }
 
 // e2eStartAfter is the checks the end-to-end suites wait for: those configured,
-// and Convex validation when it stages files, since a pass is recorded for what
-// is staged when the suites start.
+// and those that stage files.
 func e2eStartAfter(config *Config) []string {
-	const validation = "convexValidation"
-	names := config.E2E.StartAfter
-	if len(config.Convex.StageGenerated) == 0 || slices.Contains(names, validation) {
-		return names
+	names := slices.Clone(config.E2E.StartAfter)
+	for _, check := range stagingChecks(config) {
+		if !slices.Contains(names, check) {
+			names = append(names, check)
+		}
 	}
-	return append(slices.Clone(names), validation)
+	return names
+}
+
+// stagingChecks is Convex validation when it stages files. Every end-to-end
+// suite waits for it, whatever its own order says, since a pass is recorded for
+// what is staged when the suites start.
+func stagingChecks(config *Config) []string {
+	if len(config.Convex.StageGenerated) == 0 {
+		return nil
+	}
+	return []string{"convexValidation"}
 }

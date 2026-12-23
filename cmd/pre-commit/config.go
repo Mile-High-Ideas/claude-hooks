@@ -752,6 +752,9 @@ func loadConfig() (*Config, error) {
 	if err := validateSuiteStartAfter(config.E2E.Suites); err != nil {
 		return nil, err
 	}
+	if err := validateStartAfterOn(config.E2E); err != nil {
+		return nil, err
+	}
 	if err := validateStageGenerated(config.Convex.StageGenerated); err != nil {
 		return nil, err
 	}
