@@ -1,3 +1,0 @@
-kind: Added
-body: 'The dashboard page can change without a new binary or a restart: `just web` builds it into a folder the server reads (`--page`), and the page built last is served, that one or the one in the binary'
-time: 2026-12-23T14:13:33.798923-07:00
