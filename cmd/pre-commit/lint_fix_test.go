@@ -18,13 +18,13 @@ var fakeLinterScripts = map[string]string{
 fix=0
 for a in "$@"; do [ "$a" = --fix ] && fix=1; done
 for a in "$@"; do
-  [ "$a" = --fix ] && continue
+  case "$a" in -*) continue ;; esac
   [ $fix = 1 ] && grep -rl --exclude-dir=node_modules BAD "$a" /dev/null | while read f; do
     sed -i.orig 's/BAD/GOOD/' "$f" && rm -f "$f.orig"
   done
 done
 for a in "$@"; do
-  [ "$a" = --fix ] && continue
+  case "$a" in -*) continue ;; esac
   grep -rn --exclude-dir=node_modules BAD "$a" /dev/null | while IFS=: read f n rest; do
     echo "$f:$n:1: error fake(no-bad): BAD found"
   done

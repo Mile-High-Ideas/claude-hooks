@@ -134,13 +134,17 @@ func runEslint(run func(*exec.Cmd) error, appPath string, args ...string) (strin
 // installed it returns an error so the commit fails loudly — a missing linter
 // must never pass as a clean lint. Combined stdout+stderr is returned for
 // parsing.
+//
+// The format is always named. Left to itself oxlint picks one from its
+// environment, and under GitHub Actions that is annotations, which
+// parseOxlintErrors cannot read.
 func runOxlint(run func(*exec.Cmd) error, appPath string, args ...string) (string, error) {
 	bin, ok := resolveNodeBin(appPath, "oxlint")
 	if !ok {
 		return "", fmt.Errorf("oxlint is not installed for %s — run your install (e.g. bun install) and retry", appPath)
 	}
 
-	cmd := exec.Command(bin, args...)
+	cmd := exec.Command(bin, append([]string{"--format=default"}, args...)...)
 	cmd.Dir = appPath
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -197,9 +201,9 @@ func parseEslintErrors(output string) []lintError {
 
 // parseOxlintErrors parses Oxlint output into individual errors.
 //
-// Oxlint emits two different shapes, and this hook has to handle both.
+// Two of oxlint's formats are read here.
 //
-// Graphical (miette) format, produced when rendering to a TTY:
+// Graphical (miette) format, --format=default, which runOxlint asks for:
 //
 //	x plugin(rule): message
 //	 ,-[filepath:line:col]
@@ -209,13 +213,13 @@ func parseEslintErrors(output string) []lintError {
 //	! plugin(rule): message
 //	 ,-[filepath:line:col]
 //
-// Compact format, produced when stdout is not a TTY — which is how this hook
-// always invokes oxlint, since it captures the output into a buffer:
+// Compact format, --format=agent, which oxlint picks by itself when a coding
+// agent runs it and no format is named:
 //
 //	filepath:line:col: severity plugin(rule): message help: hint
 //
-// Only the graphical shape was handled originally, so every finding from a
-// buffered run parsed as zero and the lint gate passed unconditionally.
+// Only the graphical shape was handled originally, so every finding from an
+// agent's run parsed as zero and the lint gate passed unconditionally.
 // Callers must treat "output with findings in it, nothing parsed" as a
 // failure rather than a clean lint; see runFilteredLintBuffered.
 func parseOxlintErrors(output string) []lintError {
