@@ -60,6 +60,11 @@ type E2EConfig struct {
 	// startChecks is set when the suites wait for the other checks themselves
 	// (suitesStartApart).
 	startChecks *startChecks
+	// EndOnFailure ends the running suites, and starts no other, once another
+	// check that blocks the commit has failed. They show as ended, not failed,
+	// and record no pass. A suite that fails ends nothing: what the others find
+	// is still of use. Default: false.
+	EndOnFailure bool `json:"endOnFailure,omitempty"`
 	// Only limits the run to the suites with these names (--e2e-suites);
 	// empty means every suite. Not read from .pre-commit.json.
 	Only []string `json:"-"`
@@ -369,6 +374,10 @@ func runOrSkipSuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) e
 		_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.shown(), "Skipped on request (commit-queue skip).", false)
 		return nil
 	}
+	if errors.Is(err, errSuiteEnded) {
+		reportEndedSuite(w, suite, output)
+		return nil
+	}
 	printStatusTo(w, e2eStepName(suite), err == nil, suiteFailureDetail(err))
 	title := "End-to-end: " + suite.shown()
 	if err == nil {
@@ -508,6 +517,9 @@ func runWithTimeout(step, dir string, env map[string]string, limit suiteLimit, n
 		proctree.EndGroup(cmd.Process.Pid, timeoutGrace)
 		if step != "" && steps.wasSkipped(step) {
 			return stripANSI(output.String()), errStepSkipped
+		}
+		if steps.suiteWasEnded(step) {
+			return stripANSI(output.String()), errSuiteEnded
 		}
 		return stripANSI(output.String()), err
 	case timeout := <-limit.expired(finished):

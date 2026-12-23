@@ -55,6 +55,9 @@ type stepControl struct {
 	// ending counts the skipped steps whose processes are still being ended.
 	ending sync.WaitGroup
 
+	// end is the early end of the e2e suites (endSuites).
+	end suiteEnd
+
 	// pause is the state of a pause asked through the control file.
 	pause pauseState
 }
@@ -70,6 +73,7 @@ func newStepControl(path string, fixed []string) *stepControl {
 		skipped:   map[string]bool{},
 		endable:   map[string]bool{},
 		abandoned: map[string]bool{},
+		end:       newSuiteEnd(),
 		pause:     newPauseState(),
 	}
 }
@@ -163,7 +167,8 @@ func (c *stepControl) runCaptured(step string, cmd *exec.Cmd) (string, error) {
 var errRunStopping = errors.New("the run is being stopped")
 
 // start starts cmd and tracks it for step, unless the run is being stopped or a
-// skip has ended the step (errStepSkipped).
+// skip has ended the step (errStepSkipped), or the suites were ended early and
+// it is one (errSuiteEnded).
 // Both happen under the lock beginStopping takes, so a command either runs by
 // the time the run's processes are listed, or never starts.
 func (c *stepControl) start(step string, cmd *exec.Cmd) (func(), error) {
@@ -175,6 +180,10 @@ func (c *stepControl) start(step string, cmd *exec.Cmd) (func(), error) {
 	if c.skipped[step] {
 		c.mu.Unlock()
 		return nil, errStepSkipped
+	}
+	if c.end.reason != "" && isSuiteStep(step) {
+		c.mu.Unlock()
+		return nil, errSuiteEnded
 	}
 	err := cmd.Start()
 	c.mu.Unlock()
@@ -252,7 +261,7 @@ const e2eSkipGrace = 20 * time.Second
 
 // graceFor is how long step's processes get between SIGTERM and SIGKILL.
 func (c *stepControl) graceFor(step string) time.Duration {
-	if strings.HasPrefix(step, commitqueue.EndToEndStep+" ") {
+	if isSuiteStep(step) {
 		return c.e2eGrace
 	}
 	return c.grace
@@ -292,6 +301,7 @@ func (c *stepControl) watch(done <-chan struct{}) {
 		case <-ticker.C:
 			c.applyPause()
 			c.endSkippedSteps()
+			c.endSuitesIfAsked()
 		}
 	}
 }

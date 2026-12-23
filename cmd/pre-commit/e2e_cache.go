@@ -30,8 +30,8 @@ func stagedTree() (string, error) {
 // e2ePassKey identifies what a suite tests: its own config and what it
 // lists as its inputs, or else the staged content of each of its paths. A run with the same key tests the same thing.
 func e2ePassKey(suite E2ESuite, tree string) (string, error) {
-	// What it is called on the dashboard is no part of what it tests.
-	suite.Label = ""
+	// What it is called and grouped with on the dashboard is no part of what it tests.
+	suite.Label, suite.Group = "", ""
 	config, err := json.Marshal(suite)
 	if err != nil {
 		return "", fmt.Errorf("encode suite %s: %w", suite.Name, err)

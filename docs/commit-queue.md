@@ -623,3 +623,9 @@ them:
 Nothing here names a repository, a worker or a step: any step a skip names
 works, as it does on this machine. A pause travels the same way: the
 control file's `pausedAt`, copied to the worker, freezes the checks there.
+
+`sync-control` also carries one thing back. With `e2eConfig.endOnFailure`
+(docs/pre-commit.md), a check that fails on the worker prints
+`⏹ ending the end-to-end tests: <check> failed`. `sync-control` finds that line in
+`$output_file` and puts it in this run's control file (`endSuites`), so the e2e
+suites this machine runs for the same commit end too.

@@ -169,3 +169,23 @@ func TestCheckE2EOwnOrderOverlaps(t *testing.T) {
 		t.Errorf("android waited for web: %v", err)
 	}
 }
+
+// The tests may go on for minutes after another check has failed.
+func TestAWaitingSuiteGivesUpWhenTheSuitesEnd(t *testing.T) {
+	control, _ := useSteps(t)
+	signals := newCheckSignals()
+	signals.launch("tests")
+	signals.seal()
+	config := E2EConfig{startChecks: &startChecks{signals: signals, startAfter: []string{"tests"}}}
+	var out bytes.Buffer
+	waiting := turn(E2ESuite{Name: "portal"}, config, nil, &out)
+	if !isOpen(waiting) {
+		t.Fatal("portal did not wait for the unit tests")
+	}
+	control.endSuites("Typecheck failed", true)
+	select {
+	case <-waiting:
+	case <-time.After(5 * time.Second):
+		t.Error("portal still waits after the suites were ended")
+	}
+}

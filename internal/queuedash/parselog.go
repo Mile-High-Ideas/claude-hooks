@@ -68,7 +68,7 @@ var (
 	// holds brackets ("62 file(s)") and, for an error of several lines, goes
 	// on past this line's end, without its closing bracket. The warning icon
 	// may or may not carry its emoji variation selector.
-	stepEndLine    = jsPattern(`^\s*(✅|❌|⚠\x{fe0f}?)\s+(.+?) \((\d{2}:\d{2}:\d{2}), ([^,)]+)(?:, (.*?))?(?:\)(?:\s*\((\w+)\))?)?\s*$`)
+	stepEndLine    = jsPattern(`^\s*(✅|❌|⏹|⚠\x{fe0f}?)\s+(.+?) \((\d{2}:\d{2}:\d{2}), ([^,)]+)(?:, (.*?))?(?:\)(?:\s*\((\w+)\))?)?\s*$`)
 	reportDirLine  = jsPattern(`Reports will be written to: analysis-reports/(.+)_\d{8}_\d{6}/?$`)
 	reportPathLine = jsPattern(`Reports will be written to: (\S.*?)/?$`)
 	commitLine     = jsPattern(`^\[(\S+) ([0-9a-f]{7,40})\] (.*)$`)
@@ -302,6 +302,9 @@ func endStep(log *ParsedLog, m []string) {
 func stepResult(icon, note string) StepResult {
 	if icon == "❌" {
 		return StepFailed
+	}
+	if icon == "⏹" {
+		return StepEnded
 	}
 	if strings.HasPrefix(icon, "⚠") {
 		return StepWarning

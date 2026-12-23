@@ -43,7 +43,8 @@ func suitesStartApart(config E2EConfig, files []string, all bool, goos string) b
 
 // waitForTurn blocks until what the suite waits for has finished, saying what
 // that is: other suites that run in this invocation (those in done), and, when
-// the suites start apart, checks. It holds no lock or slot while it waits.
+// the suites start apart, checks. It holds no lock or slot while it waits, and
+// gives up when the suites are ended early.
 func waitForTurn(w io.Writer, suite E2ESuite, config E2EConfig, done map[string]chan struct{}) {
 	names, own := suite.waits(runtime.GOOS)
 	var waiting []string
@@ -69,7 +70,11 @@ func waitForTurn(w io.Writer, suite E2ESuite, config E2EConfig, done map[string]
 	}
 	_, _ = fmt.Fprintf(w, "  ⏸ %s starts after: %s\n", shownAs(e2eStepName(suite)), strings.Join(waiting, ", "))
 	for _, ch := range finished {
-		<-ch
+		select {
+		case <-ch:
+		case <-steps.suitesEnded():
+			return
+		}
 	}
 }
 

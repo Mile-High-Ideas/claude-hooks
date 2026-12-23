@@ -673,6 +673,9 @@
       .tl-track .running {
         background: var(--run);
       }
+      .tl-track .ended {
+        background: var(--idle);
+      }
       .tl-track .derived {
         background: var(--idle);
       }
@@ -1499,7 +1502,8 @@
       }
 
       function reasonNote(step) {
-        return step.reason ? `<span class="reason">${esc(step.reason)}</span>` : '';
+        const why = step.result === 'ended' && step.note ? step.note : step.reason;
+        return why ? `<span class="reason">${esc(why)}</span>` : '';
       }
 
       // A suite that is ready but has no e2e slot yet, and who has them.

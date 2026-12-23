@@ -104,3 +104,31 @@ func TestOpenHistoryEndsStoredOpenSteps(t *testing.T) {
 	}
 	assertI64(t, "EndedAt", step.EndedAt, 5000)
 }
+
+// A suite that another check's failure ended says why, and its time is no
+// measure of how long the suite takes.
+func TestASuiteEndedByAFailure(t *testing.T) {
+	in := runInput(t)
+	in.Text = strings.Join([]string{
+		"[run-commit] queued at 1791992400 pid 4242 on feat/x in /work/app",
+		"[commit-slot] issue-1019 holds slot-1 from 15:42:17",
+		"  ▶ 15:42:20 End-to-end tests portal",
+		"  ❌ Typecheck (15:43:20, 1m0s)",
+		"  ⏹ ending the end-to-end tests: Typecheck failed",
+		"  ⏹ End-to-end tests portal (15:43:25, 1m5s, ended: Typecheck failed)",
+		"",
+	}, "\n")
+	in.Exit = &ExitInfo{Code: 1, MtimeMs: utc(t, "2026-10-14T15:43:30")}
+	run := BuildRun(in)
+	portal := findRunStep(t, run, "End-to-end tests portal")
+	if portal.Result != StepEnded {
+		t.Errorf("Result = %s, want ended", portal.Result)
+	}
+	assertStr(t, "Note", portal.Note, "ended: Typecheck failed")
+	assertStr(t, "Failure", run.Failure, "Typecheck")
+	for _, stat := range StepStats([]Run{run}) {
+		if stat.Name == portal.Name {
+			t.Errorf("a cut-short suite counts in the statistics: %+v", stat)
+		}
+	}
+}

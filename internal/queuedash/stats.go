@@ -111,7 +111,7 @@ func collectStepDurations(runs []Run) ([]string, map[string]*stepDurations) {
 	byName := map[string]*stepDurations{}
 	for _, run := range runs {
 		for _, step := range run.Steps {
-			if step.Result == StepSkipped || step.Result == StepRunning || step.DurationMs == nil {
+			if step.Result == StepSkipped || step.Result == StepRunning || step.Result == StepEnded || step.DurationMs == nil {
 				continue
 			}
 			entry, ok := byName[step.Name]

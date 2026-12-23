@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/milehighideas/claude-hooks/internal/commitqueue"
 	"github.com/milehighideas/claude-hooks/internal/workerpool"
 )
 
@@ -201,5 +203,47 @@ func TestSyncControlWithoutARunControlFileDoesNothing(t *testing.T) {
 	}
 	if code := runWorker([]string{"sync-control", "--host", "w"}, &bytes.Buffer{}, &errOut); code != 2 {
 		t.Errorf("without --watch: exit %d, want 2", code)
+	}
+}
+
+// A check that fails on the worker ends the run's e2e suites, also those that
+// run on this machine, and also when it is the last thing the worker says.
+func TestSyncControlEndsTheSuitesHereWhenACheckFailsOnTheWorker(t *testing.T) {
+	ssh, _ := fakeSSH(t)
+	tmp := t.TempDir()
+	remote := filepath.Join(tmp, "worker", "slot-1.control.json")
+	if err := os.MkdirAll(filepath.Dir(remote), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, last := range []bool{false, true} {
+		output := filepath.Join(tmp, fmt.Sprintf("out-%v.log", last))
+		local := filepath.Join(tmp, fmt.Sprint(last), "control", "key", "run.json")
+		writeFile(t, output, "[worker] control file: "+remote+"\n  ❌ Lint (10:00:01, 1s)\n")
+		writeFile(t, local, `{"skip":["Tests web"]}`)
+		every := 20 * time.Millisecond
+		if last {
+			every = time.Hour
+		}
+		stop := startSync(t, syncControlOptions{host: "w", watch: output, every: every, ssh: ssh, local: local})
+		waitUntil(t, "the first copy", func() bool {
+			data, _ := os.ReadFile(remote)
+			return strings.Contains(string(data), "Tests web")
+		})
+		if ctl, _ := commitqueue.ReadControlFile(local); ctl.EndSuites != "" {
+			t.Errorf("ended the suites for a failure that does not end them: %+v", ctl)
+		}
+		writeFile(t, output, readFile(t, output)+commitqueue.EndingSuitesPrefix+"Typecheck failed\n")
+		if !last {
+			waitUntil(t, "the early end", func() bool {
+				ctl, _ := commitqueue.ReadControlFile(local)
+				return ctl.EndSuites != ""
+			})
+		}
+		stop()
+		ctl, err := commitqueue.ReadControlFile(local)
+		if err != nil || ctl.EndSuites != "Typecheck failed" || len(ctl.Skip) != 1 {
+			t.Errorf("last=%v: control = %+v, %v", last, ctl, err)
+		}
+		_ = os.Remove(remote)
 	}
 }
