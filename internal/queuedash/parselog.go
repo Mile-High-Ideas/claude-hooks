@@ -54,6 +54,7 @@ var (
 	slotReleasedLine  = jsPattern(`^\[commit-slot\] (\S+) released slot-(\d+)$`)
 	slotHandedLine    = jsPattern(`^\[commit-slot\] (\S+) handed slot-(\d+) back; its checks run on (.+)$`)
 	requeuedLine      = jsPattern(`^\[run-commit\] requeued: back in line at #\d+$`)
+	workerLostLine    = jsPattern(`^\[run-commit\] (lost connection to .+?); nothing was committed`)
 	skippingLine      = jsPattern(`^\[run-commit\] skipping on request: (.+)$`)
 	checksSkippedLine = jsPattern(`^(\[run-commit\] all checks|\s*⏩ all remaining checks) skipped on request`)
 	reasonLine        = jsPattern(`^\s*ℹ (.+?) runs for: (.+)$`)
@@ -135,6 +136,10 @@ func applyLine(log *ParsedLog, line string) {
 	}
 	if requeuedLine.MatchString(line) {
 		startNewAttempt(log)
+		return
+	}
+	if m := workerLostLine.FindStringSubmatch(line); m != nil {
+		log.WorkerLost = m[1]
 		return
 	}
 	if m := skippingLine.FindStringSubmatch(line); m != nil {

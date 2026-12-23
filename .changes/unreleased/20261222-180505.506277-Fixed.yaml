@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'The commit queue no longer fails a commit because the worker it was sent to cannot be reached: it retries the connection, then an Auto run goes to another target or waits, and a pinned run waits for its worker and says so'
+time: 2026-12-22T18:05:05.506277-07:00

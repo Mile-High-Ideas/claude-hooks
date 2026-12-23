@@ -1,0 +1,3 @@
+kind: Fixed
+body: A run that loses the connection to its worker during its checks ends at once as `lost connection to <worker>` and frees its place, instead of going on with the checks left on this machine
+time: 2026-12-22T18:05:06.629495-07:00

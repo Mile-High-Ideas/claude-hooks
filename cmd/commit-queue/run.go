@@ -144,9 +144,10 @@ func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, 
 
 	var back commitqueue.Requeued
 	staged := &stagedIndex{worktree: worktree}
+	drops := 0
 	for {
 		var code int
-		code, back = commitAttempt(sigs, q, ref, worktree, gitArgs, env, log, back, !cfg.Targets, staged)
+		code, back = commitAttempt(sigs, q, ref, worktree, gitArgs, env, log, back, !cfg.Targets, staged, &drops)
 		if back.Position == 0 {
 			return code
 		}
@@ -187,9 +188,11 @@ const StepsFileEnv = "COMMIT_QUEUE_STEPS_FILE"
 // commitAttempt waits for a slot, from the place in the line that back names
 // when the run was requeued, runs the commit, and frees the slot. When a stop
 // ended the commit and a requeue was asked for, it returns that, so the run
-// goes back in line; otherwise the zero value and the exit code. A localOnly run never
-// goes to a remote worker: its hook does not take a target.
-func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, gitArgs, env []string, log io.Writer, back commitqueue.Requeued, localOnly bool, staged *stagedIndex) (int, commitqueue.Requeued) {
+// goes back in line; otherwise the zero value and the exit code. So does a run
+// whose worker cannot be reached before its checks start; drops counts the times
+// that came after the worker had answered. A localOnly run never goes to a
+// remote worker: its hook does not take a target.
+func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, gitArgs, env []string, log io.Writer, back commitqueue.Requeued, localOnly bool, staged *stagedIndex, drops *int) (int, commitqueue.Requeued) {
 	var done commitqueue.Requeued
 	ctx, stop := signalContext(sigs)
 	defer stop()
@@ -202,6 +205,7 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 				}
 			}
 			say(log, "[commit-queue] %s waiting, position %d of the line\n", ref.Name, position)
+			sayPinnedToDownWorker(q, ref, log)
 		},
 		func(r commitqueue.Reclaimed) { logReclaim(log, r) },
 	)
@@ -216,18 +220,38 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 
 	if slot.Remote() {
 		say(log, "[commit-slot] %s handed slot-0 back; its checks run on %s\n", ref.Name, slot.Worker)
+		if err := checkWorker(ctx, q, slot.Target); err != nil {
+			freeSlot(q, ref, slot, log)
+			if ctx.Err() != nil {
+				return stoppedCode(ctx, q, ref, 1, log)
+			}
+			say(log, "[run-commit] %s does not answer, so no check started: %v\n", slot.Worker, err)
+			return 1, commitqueue.Requeued{Position: 1}
+		}
 	}
 
 	endLeftCommits(q, log)
 	commitEnv := withTargetEnv(q, ref, slot, localOnly, withSkipEnv(q, ref, worktree, env, log), log)
 	started := func(pid int) func() { return recordCommit(q, ref, pid, log) }
 	staged.save(log)
-	code := gitCommit(ctx, worktree, gitArgs, commitEnv, started, log)
+	commitCtx, endCommit := context.WithCancel(ctx)
+	defer endCommit()
+	var watch *lossWatch
+	if slot.Remote() {
+		watch = watchForLoss(commitCtx, log, endCommit)
+	}
+	code := gitCommit(commitCtx, worktree, gitArgs, commitEnv, started, log)
+	loss := watch.end()
 
-	if _, err := q.Release(ref.Name, ref.Repo); err != nil {
-		say(log, "[commit-slot] %s could not release slot-%d: %v\n", ref.Name, slot.Number, err)
-	} else {
-		say(log, "[commit-slot] %s released slot-%d\n", ref.Name, slot.Number)
+	freeSlot(q, ref, slot, log)
+	if ctx.Err() == nil && code != 0 && loss != workerKept && !checksSkipAsked(q, ref) {
+		if loss == lostBeforeChecks && *drops < maxDrops {
+			*drops++
+			say(log, "[run-commit] %s dropped out before any check started there\n", slot.Worker)
+			return code, commitqueue.Requeued{Position: 1}
+		}
+		say(log, "[run-commit] lost connection to %s; nothing was committed, so queue the commit again\n", slot.Worker)
+		return 1, done
 	}
 	if ctx.Err() == nil {
 		if code != 0 && checksSkipAsked(q, ref) && staged.commitNotMade() {
@@ -235,12 +259,28 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 		}
 		return code, done
 	}
+	return stoppedCode(ctx, q, ref, code, log)
+}
+
+// stoppedCode is what an attempt that a stop ended returns: its code, and the
+// trip back in line if a requeue asked for the stop.
+func stoppedCode(ctx context.Context, q *commitqueue.Queue, ref commitqueue.RunRef, code int, log io.Writer) (int, commitqueue.Requeued) {
+	code = signalExitCode(ctx, code)
 	asked, err := q.TakeRequeue(ref)
 	if err != nil {
 		say(log, "[run-commit] could not read the requeue request: %v\n", err)
-		return code, done
+		return code, commitqueue.Requeued{}
 	}
 	return code, asked
+}
+
+// freeSlot frees the run's slot and says so.
+func freeSlot(q *commitqueue.Queue, ref commitqueue.RunRef, slot commitqueue.Slot, log io.Writer) {
+	if _, err := q.Release(ref.Name, ref.Repo); err != nil {
+		say(log, "[commit-slot] %s could not release slot-%d: %v\n", ref.Name, slot.Number, err)
+		return
+	}
+	say(log, "[commit-slot] %s released slot-%d\n", ref.Name, slot.Number)
 }
 
 // stopGrace is how long a stopped commit's processes get to exit after

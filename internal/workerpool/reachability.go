@@ -72,11 +72,17 @@ func WriteReachability(path string, statuses []Status, now time.Time) error {
 		}
 		out[st.Worker.Name] = before.after(st, now)
 	}
-	data, err := json.Marshal(out)
+	return writeReachability(path, out)
+}
+
+// writeReachability writes records to path atomically. Runners and the
+// dashboard may write at once, so each has a temporary file of its own.
+func writeReachability(path string, records map[string]reachability) error {
+	data, err := json.Marshal(records)
 	if err != nil {
 		return fmt.Errorf("workerpool: encode reachability: %w", err)
 	}
-	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".tmp")
+	tmp := filepath.Join(filepath.Dir(path), fmt.Sprintf(".%s.%d.tmp", filepath.Base(path), os.Getpid()))
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return fmt.Errorf("workerpool: write reachability: %w", err)
 	}
@@ -84,6 +90,18 @@ func WriteReachability(path string, statuses []Status, now time.Time) error {
 		return fmt.Errorf("workerpool: write reachability: %w", err)
 	}
 	return nil
+}
+
+// RecordProbe records st, one worker's probe at now, to path, and keeps the
+// others' records. Unlike WriteReachability it takes a miss at its word, so give
+// it a status found with patience.
+func RecordProbe(path string, st Status, now time.Time) error {
+	recorded := readReachability(path)
+	if recorded == nil {
+		recorded = map[string]reachability{}
+	}
+	recorded[st.Worker.Name] = reachability{}.after(st, now)
+	return writeReachability(path, recorded)
 }
 
 // Unreachable returns the workers recorded at path as not answering within

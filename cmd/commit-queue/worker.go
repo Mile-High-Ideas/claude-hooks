@@ -255,8 +255,7 @@ func pickOnly(workers []workerpool.Worker, opts pickOptions, out, errOut io.Writ
 		say(errOut, "commit-queue: no worker %q in the workers file\n", opts.only)
 		return exitWorkerUnavailable
 	}
-	statuses := workerpool.Probe(context.Background(), []workerpool.Worker{w}, opts.timeout, probeShell)
-	choice, err := workerpool.PickOnly(statuses[0])
+	choice, err := workerpool.PickOnly(probeOnly(w, opts.timeout))
 	if err != nil {
 		say(errOut, "commit-queue: %v\n", err)
 		return exitWorkerUnavailable
@@ -266,4 +265,14 @@ func pickOnly(workers []workerpool.Worker, opts pickOptions, out, errOut io.Writ
 	}
 	writeChoiceEnv(out, choice)
 	return 0
+}
+
+// probeOnly probes the one worker a run was sent to. Inside a queue run it is as
+// patient as the runner, whatever the hook's timeout: the run can go nowhere
+// else, and the worker answered a moment ago.
+func probeOnly(w workerpool.Worker, timeout time.Duration) workerpool.Status {
+	if os.Getenv(runMarkerEnv) != "" && w.IsEnabled() {
+		return reachWorker(context.Background(), w)
+	}
+	return workerpool.Probe(context.Background(), []workerpool.Worker{w}, timeout, probeShell)[0]
 }

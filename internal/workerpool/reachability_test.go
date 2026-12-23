@@ -83,3 +83,26 @@ func TestOneMissedProbeIsNotDown(t *testing.T) {
 		}
 	}
 }
+
+// One run's finding counts at once, and leaves the other workers' records alone.
+func TestRecordProbeKeepsTheOthers(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ReachabilityFile)
+	now := time.Now()
+	tower, m1 := Worker{Name: "tower-ci"}, Worker{Name: "m1-ci"}
+	if err := WriteReachability(path, []Status{{Worker: tower, Reachable: true, Held: 1}, {Worker: m1, Reachable: true}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := RecordProbe(path, Status{Worker: m1, Error: "ssh m1-ci: exit status 255"}, now); err != nil {
+		t.Fatal(err)
+	}
+	if down := Unreachable(path, now); !down["m1-ci"] || down["tower-ci"] {
+		t.Errorf("down = %v, want m1-ci only", down)
+	}
+	// It is used again from its first answer.
+	if err := WriteReachability(path, []Status{{Worker: tower, Reachable: true}, {Worker: m1, Reachable: true}}, now); err != nil {
+		t.Fatal(err)
+	}
+	if down := Unreachable(path, now); len(down) != 0 {
+		t.Errorf("down = %v after it answered, want none", down)
+	}
+}

@@ -22,6 +22,7 @@ const poolFile = `{"localLabel":"M4","workers":[
 func withPool(t *testing.T) {
 	t.Helper()
 	t.Setenv(workerpool.WorkersFileEnv, workersFile(t, poolFile))
+	fakeProbes(t, map[string]string{"tower-ci": "held=0 cpus=14 load=0", "m1-ci": "held=0 cpus=8 load=0"})
 }
 
 // waitingRun queues name behind a held slot in repo's queue, so it waits.

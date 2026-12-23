@@ -328,7 +328,8 @@ commit-queue worker pick --needs linux --prefer android-e2e
 ```
 
 `pick` probes every enabled worker at once over ssh (`--timeout`, default 4s
-each), counting the slot locks a live process holds. Among workers that are
+each; `--only` inside a queue run is more patient, whatever the timeout),
+counting the slot locks a live process holds. Among workers that are
 reachable, have every `--needs` capability and have a free slot, it prefers the
 one with the most `--prefer` capabilities, then the smallest share of its slots
 held, then the lowest load per CPU, then the order of the file. It prints
@@ -414,6 +415,14 @@ each waiter a target with a free slot:
   `<state>/workers-status.json`; a record older than three minutes, or none
   at all, counts as reachable. A worker that was answering is down only after
   two missed probes in a row, each given 10 seconds.
+- Before a run sent to a worker starts its commit, the runner connects to the
+  worker itself, for up to about 55 seconds with retries, since a record can be
+  out of date (after this machine slept, say) and a slow network can take 10
+  seconds for one connection. If the worker does not answer, it is recorded as
+  down and the run goes back to the front of the line: an Auto run takes
+  another target or waits, a pinned one waits for its worker. The log and the
+  waiting row say so. The worker takes runs again as soon as it answers the
+  dashboard's probe.
 - Otherwise the line is first come, first served, as without targets.
 
 A run sent to a worker holds no slot on this machine: it is a remote hold, as
@@ -425,6 +434,21 @@ example with `commit-queue worker pick --only <name>`, which picks that worker
 busy or not and exits 4 when it cannot take the run. A hook should fail the
 commit then rather than run elsewhere: the queue has counted the run against
 that worker.
+
+A worker can also drop out later. The runner reads that from the log, where the
+hook says it in a line of its own, with any name before the colon:
+
+| Line | Meaning |
+| --- | --- |
+| `commit-queue: worker <name> is unreachable: …` | printed by `worker pick --only` |
+| `pre-commit: could not push the snapshot to <host>…` | the worker did not get the commit |
+| `pre-commit: lost the ssh connection to <host>` | the connection ended |
+| `[runner] slot <n> …` | the run has started on the worker |
+
+Before the run has started on the worker, it goes back to the front of the line,
+at most three times. After that, a lost connection ends the whole run, the
+checks still running here included, and frees its place: the commit fails with
+`lost connection to <label>`, and is to be queued again.
 
 Runs of a repository that has not opted in, and slots taken with
 `commit-queue acquire`, always take one of this machine's slots. They are
