@@ -1,3 +1,0 @@
-kind: Changed
-body: The commit queue dashboard names the e2e suites that are skipped, such as "Android e2e skipped", and says "e2e skipped" only when all that apply are; `commit-queue status` says it too
-time: 2026-12-23T10:48:49.677948-07:00
