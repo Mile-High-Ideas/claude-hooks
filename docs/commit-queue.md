@@ -111,7 +111,7 @@ commit-queue resume issue-12          # let it go on from where it stopped
   - A **running** one starts no further step and ends every running check that
     only reads, as a skip of each does. One that writes files, such as a
     formatter, finishes, so nothing is left half written; its result no longer
-    matters. A step that had failed stays failed in the timeline but does not
+    matters, and the dashboard marks it **finishing, can't be interrupted**. A step that had failed stays failed in the timeline but does not
     block the commit. A skipped or ended suite records no pass.
   - A hook's checks outside `pre-commit` cannot be skipped. They run on, and if
     the hook fails, the runner makes the commit with `--no-verify` from what was

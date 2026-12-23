@@ -1442,6 +1442,9 @@
       function skipControl(run, item, running = false) {
         const step = item.name;
         const shown = shownName(item);
+        if (item.finishing) {
+          return `<span class="badge warn skip-asked" title="${esc(`${shown} writes files of the repository, so it runs to its end: stopped halfway, it could leave them half written.`)}">finishing, can't be interrupted</span>`;
+        }
         const asked = (run.skipRequested ?? []).some(
           (name) => step === name || step.startsWith(`${name} `),
         );

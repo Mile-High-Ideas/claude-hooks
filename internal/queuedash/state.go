@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"sort"
+
+	"github.com/milehighideas/claude-hooks/internal/checknames"
 )
 
 // PendingSteps returns the step names a running commit has not reached yet:
@@ -136,6 +138,13 @@ func liveStep(step RunStep, nowMs int64, typical map[string]*float64) LiveStep {
 	return LiveStep{RunStep: step, ElapsedMs: elapsed, TypicalMs: typical[step.Name]}
 }
 
+// isFinishing reports whether step runs on although it was asked to be
+// skipped, because it writes files and is never ended halfway.
+func isFinishing(run Run, step RunStep) bool {
+	asked := run.SkipChecksAsked || slices.Contains(run.SkipRequested, step.Name)
+	return asked && step.Result == StepRunning && checknames.StepWritesFiles(step.Name)
+}
+
 // runningView builds a running or abandoned run's view. TestMode is only
 // what the run itself has shown, because each worktree reads
 // testConfig.parallel from its own branch: the newest finished run says
@@ -150,7 +159,9 @@ func runningView(run Run, nowMs int64, history []Run, cache *typicalCache) Runni
 	}
 	steps := make([]LiveStep, 0, len(run.Steps))
 	for _, s := range run.Steps {
-		steps = append(steps, liveStep(s, nowMs, typical))
+		step := liveStep(s, nowMs, typical)
+		step.Finishing = isFinishing(run, s)
+		steps = append(steps, step)
 	}
 	pendingNames := PendingSteps(run, history)
 	pending := make([]PendingStep, 0, len(pendingNames))

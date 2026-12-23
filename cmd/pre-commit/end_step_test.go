@@ -192,7 +192,7 @@ func TestAnEndableCheckKeepsItsResult(t *testing.T) {
 
 func TestSkipRulesNameRealChecks(t *testing.T) {
 	known := checknames.ByKey()
-	for _, keys := range []map[string]bool{writesFiles, hasOwnSteps} {
+	for _, keys := range []map[string]bool{checknames.WritesFiles, hasOwnSteps} {
 		for key := range keys {
 			if known[key] == "" {
 				t.Errorf("no check has the key %q", key)
