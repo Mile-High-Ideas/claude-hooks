@@ -29,6 +29,7 @@ type dashboardOptions struct {
 	port   int
 	window int
 	once   bool
+	page   string
 }
 
 func parseDashboardFlags(args []string, errOut io.Writer) (dashboardOptions, error) {
@@ -50,6 +51,11 @@ func parseDashboardFlags(args []string, errOut io.Writer) (dashboardOptions, err
 	fs.IntVar(&o.port, "port", port, "port to listen on")
 	fs.IntVar(&o.window, "window", defaultDashboardWindow, "runs the statistics cover by default")
 	fs.BoolVar(&o.once, "once", false, "scan once, print a summary and exit")
+	page := queuedash.DefaultPageDir()
+	if env := os.Getenv("COMMIT_QUEUE_DASHBOARD_PAGE"); env != "" {
+		page = env
+	}
+	fs.StringVar(&o.page, "page", page, "folder with a built page, served when it is newer than the built-in one; empty for the built-in one")
 	if err := fs.Parse(args); err != nil {
 		return dashboardOptions{}, err
 	}
@@ -78,6 +84,7 @@ func runDashboard(args []string, slotsFlag int, out, errOut io.Writer) int {
 		return 1
 	}
 	dash := queuedash.NewDashboard(queuedash.NewCollector(q, history, nil), history, q.SlotCount(), o.window)
+	dash.SetPageDir(o.page)
 	dash.SetTargets(poolTargets)
 	dash.SetDevices(poolDevices(q.Dir()))
 	version := buildinfo.Version()

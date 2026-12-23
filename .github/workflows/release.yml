@@ -26,6 +26,9 @@ jobs:
           go-version-file: go.mod
           cache: false  # No external deps → no go.sum → nothing to cache
 
+      # The release binaries embed the dashboard page (just web-embed).
+      - uses: oven-sh/setup-bun@v2
+
       - name: Install just
         uses: extractions/setup-just@v4
 
@@ -63,6 +66,9 @@ jobs:
 
       - name: Run tests
         run: go test ./...
+
+      # The release binaries embed the dashboard page (just web-embed).
+      - uses: oven-sh/setup-bun@v2
 
       - name: Install just
         uses: extractions/setup-just@v4

@@ -82,7 +82,7 @@ block-redundant-createdat:
 changelog-add:
     go build -ldflags "{{ldflags}}" -o {{bindir}}/changelog-add ./cmd/changelog-add
 
-commit-queue:
+commit-queue: web-embed-if-bun
     go build -ldflags "{{ldflags}}" -o {{bindir}}/commit-queue ./cmd/commit-queue
 
 convex-gen:
@@ -126,6 +126,57 @@ validate-test-files:
 
 validate-next:
     go build -ldflags "{{ldflags}}" -o {{bindir}}/validate-next ./cmd/validate-next
+
+# No restart needed: reload the browser.
+#
+# Build the dashboard page and install it for the running dashboard
+web: web-build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    target="${COMMIT_QUEUE_DASHBOARD_PAGE:-$HOME/.local/share/commit-queue/dashboard}"
+    mkdir -p "$target/assets"
+    # The new assets first and index.html last, so a reload meanwhile gets a
+    # whole page. Assets of earlier builds go last, for the pages still open.
+    rsync -a web/dist/assets/ "$target/assets/"
+    rsync -a web/dist/built-at.txt web/dist/index.html "$target/"
+    find "$target/assets" -type f -mtime +7 -delete
+    echo "✓ Dashboard page installed in $target"
+
+# Build the dashboard page into web/dist
+web-build:
+    cd web && bun install --frozen-lockfile && DASHBOARD_VERSION="{{version}}" bun run build
+
+# Its API calls go to the running dashboard, so its buttons act on real runs;
+# DASHBOARD_URL picks another one.
+#
+# Serve the dashboard page with live reload
+web-dev:
+    cd web && bun install --frozen-lockfile && bun run dev
+
+# Lint, type check and test the page
+web-check:
+    cd web && bun install --frozen-lockfile && bun run format:check && bun run lint && bun run typecheck && bun run test
+
+# Copy a fresh page to where commit-queue embeds it (internal/queuedash/page.go)
+web-embed: web-build
+    rm -rf internal/queuedash/page/dist
+    cp -R web/dist internal/queuedash/page/dist
+
+# Local builds embed the page when bun is here; the workers have no bun and
+# serve no dashboard, so their commit-queue holds a placeholder.
+[private]
+web-embed-if-bun:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if command -v bun >/dev/null; then
+        just web-embed
+    else
+        echo "bun is not installed: commit-queue is built without the dashboard page"
+    fi
+
+# List the packages that have a newer version, of web/ and of the Go modules
+outdated:
+    ./scripts/check-outdated.sh
 
 # Run all tests
 test:
@@ -201,13 +252,13 @@ install: build
 # Together they roughly halve each release archive, which matters because
 # oversized parallel uploads were failing the release job outright — see
 # Mile-High-Ideas/claude-hooks#5.
-build-release: check-workspace build-linux build-linux-arm64 build-windows
+build-release: check-workspace web-embed build-linux build-linux-arm64 build-windows
 
 # Build every release platform (macOS host only: darwin needs the Apple SDK)
 build-all: check-workspace build-darwin build-release
 
 # Build both darwin release targets (macOS host only)
-build-darwin: (build-darwin-arch "arm64") (build-darwin-arch "amd64")
+build-darwin: web-embed (build-darwin-arch "arm64") (build-darwin-arch "amd64")
 
 # darwin targets build natively with the host's clang and Apple SDK.
 #

@@ -461,4 +461,7 @@ type DashboardState struct {
 	Devices []DeviceView `json:"devices"`
 	// Version is what the server was built as.
 	Version VersionView `json:"version"`
+	// DefaultWindow is how many runs the statistics cover unless the page asks
+	// otherwise (--window).
+	DefaultWindow int `json:"defaultWindow"`
 }

@@ -3,7 +3,6 @@ package queuedash
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -70,19 +69,4 @@ func TestAPendingSuiteShowsItsLabel(t *testing.T) {
 		}
 	}
 	t.Errorf("Pending = %+v, want the suite with its label", view.Pending)
-}
-
-// Text is cut off by the "cut" class alone, which shows it whole on hover and on
-// focus. A rule of its own elsewhere would hide text for good.
-func TestThePageCutsTextInOnePlace(t *testing.T) {
-	page, err := os.ReadFile("dashboard.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rules := regexp.MustCompile(`(?s)([^{}]+)\{([^{}]*text-overflow[^{}]*|[^{}]*line-clamp[^{}]*)\}`).FindAllStringSubmatch(string(page), -1)
-	if len(rules) != 1 || !strings.HasSuffix(strings.TrimSpace(rules[0][1]), ".cut") {
-		for _, rule := range rules {
-			t.Errorf("cuts text: %s", strings.TrimSpace(rule[1]))
-		}
-	}
 }

@@ -1,10 +1,6 @@
 package queuedash
 
-import (
-	"os"
-	"strings"
-	"testing"
-)
+import "testing"
 
 // A step that writes files runs to its end whatever is skipped, and the page
 // must say so rather than leave it looking like a skip that did not work.
@@ -36,17 +32,5 @@ func TestAStepThatWritesFilesIsFinishingOnceSkipped(t *testing.T) {
 				t.Errorf("Steps = %+v, want one with Finishing = %v", view.Steps, tt.want)
 			}
 		})
-	}
-}
-
-func TestThePageLabelsAFinishingStep(t *testing.T) {
-	page, err := os.ReadFile("dashboard.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"item.finishing", "finishing, can't be interrupted"} {
-		if !strings.Contains(string(page), want) {
-			t.Errorf("dashboard.html has no %q", want)
-		}
 	}
 }

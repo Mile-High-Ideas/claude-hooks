@@ -31,3 +31,6 @@ bin/*
 # OS
 .DS_Store
 Thumbs.db
+
+# The dashboard page built into release binaries (just web-embed)
+/internal/queuedash/page/dist/

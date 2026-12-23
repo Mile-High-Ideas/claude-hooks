@@ -16,7 +16,7 @@
 //	commit-queue resume <name>
 //	commit-queue status [--json]
 //	commit-queue wait [--all] [--poll <duration>]
-//	commit-queue dashboard [--port 4180] [--window 50] [--once]
+//	commit-queue dashboard [--port 4180] [--window 50] [--page <folder>] [--once]
 //	commit-queue holds <name>
 //	commit-queue require
 //	commit-queue handoff <worker label>
@@ -62,7 +62,7 @@ const usage = `usage:
   commit-queue resume <name>            let a paused commit go on where it stopped, or one on hold take its turn
   commit-queue status [--json]
   commit-queue wait [--all] [--poll <duration>]
-  commit-queue dashboard [--host 127.0.0.1] [--port 4180] [--window 50] [--once]
+  commit-queue dashboard [--host 127.0.0.1] [--port 4180] [--window 50] [--page <folder>] [--once]
   commit-queue holds <name>     exit 0 if <name> holds a slot through a live runner
   commit-queue require          commit hook gate: refuse an agent's unqueued commit
   commit-queue handoff <label>   from a hook: free this run's local slot while its checks run on a worker

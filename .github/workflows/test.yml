@@ -39,3 +39,16 @@ jobs:
 
       - name: Check the changelog
         run: ./scripts/check-changelog.sh
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install just
+        uses: extractions/setup-just@v4
+
+      - name: Check and build the dashboard page
+        run: just web-check web-build

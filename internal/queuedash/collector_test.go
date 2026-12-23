@@ -191,17 +191,15 @@ func TestDashboardServesThePageAndState(t *testing.T) {
 	srv := httptest.NewServer(dash.Handler())
 	defer srv.Close()
 
-	page := dashGet(t, srv.URL+"/")
-	if !strings.Contains(page, `<select id="window" data-default="20">`) {
-		t.Error("page does not carry the default window")
-	}
-	// Restoring focus after each poll must not scroll the page (#1144).
-	if strings.Contains(page, "?.focus();") || !strings.Contains(page, "focus({ preventScroll: true })") {
-		t.Error("page restores focus with a plain focus(), which scrolls the page on every poll")
+	if page := dashGet(t, srv.URL+"/"); !strings.Contains(page, "<title>Commit queue</title>") {
+		t.Errorf("/ is not the page: %.200s", page)
 	}
 	var state DashboardState
 	if err := json.Unmarshal([]byte(dashGet(t, srv.URL+"/api/state?window=5000")), &state); err != nil {
 		t.Fatalf("decode state: %v", err)
+	}
+	if state.DefaultWindow != 20 {
+		t.Errorf("DefaultWindow = %d, want the server's 20", state.DefaultWindow)
 	}
 	if len(state.Recent) != 1 || state.Recent[0].Name != "done" {
 		t.Errorf("recent = %+v, want the finished run", state.Recent)

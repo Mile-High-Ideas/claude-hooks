@@ -176,15 +176,3 @@ func TestASuiteTheLogRulesOutDoesNotApply(t *testing.T) {
 		}
 	}
 }
-
-func TestThePageShowsThePillAndTheGroupButtons(t *testing.T) {
-	page, err := os.ReadFile("dashboard.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{"run.e2eSkip", "suiteGroupButtons(run, false)", "suiteGroupButtons(w, true)", "button.skip-group", "includes(E2E_STEP)"} {
-		if !strings.Contains(string(page), want) {
-			t.Errorf("dashboard.html has no %q", want)
-		}
-	}
-}
