@@ -27,9 +27,17 @@ func FormatSummary(state DashboardState, ingested int) string {
 		}
 		shown++
 		lines = append(lines, fmt.Sprintf("  %-30s p50 %7s  p95 %7s  max %7s  (%d)",
-			s.Name, FormatDurationMs(s.P50), FormatDurationMs(s.P95), FormatDurationMs(s.Max), s.Count))
+			shownName(s.Label, s.Name), FormatDurationMs(s.P50), FormatDurationMs(s.P95), FormatDurationMs(s.Max), s.Count))
 	}
 	return strings.Join(lines, "\n") + "\n"
+}
+
+// shownName is a step's label, or without one its name.
+func shownName(label, name string) string {
+	if label != "" {
+		return label
+	}
+	return name
 }
 
 func p50p95(s Summary) string {

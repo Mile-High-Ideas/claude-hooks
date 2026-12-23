@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/milehighideas/claude-hooks/internal/checknames"
 	"github.com/milehighideas/claude-hooks/internal/proctree"
 )
 
@@ -96,8 +97,12 @@ func onlyNamedSuites(suites []E2ESuite, only []string) ([]E2ESuite, error) {
 
 // E2ESuite is one end-to-end suite and the files that trigger it.
 type E2ESuite struct {
-	// Name labels the suite in output and names its report folder.
+	// Name identifies the suite: its report folder, passes, GitHub status,
+	// skips and past timings go by it. It is also shown, without a Label.
 	Name string `json:"name"`
+	// Label is what is shown for the suite instead of its name, such as "iOS"
+	// for the suite "mobile". It changes nothing but what people read.
+	Label string `json:"label,omitempty"`
 	// Paths are repo-relative directories or files; a staged file under one of
 	// the directories, or equal to one of the files (a root package.json or
 	// lockfile, say), runs the suite. Every suite runs under --all-files.
@@ -118,6 +123,12 @@ type E2ESuite struct {
 	// TimeoutSeconds kills the suite and everything it started after this
 	// long. Defaults to 900.
 	TimeoutSeconds int `json:"timeoutSeconds"`
+	// BuildTimeoutSeconds gives the suite's build a limit of its own, so that
+	// a slow first build does not use up the time of the tests. The suite
+	// creates the file named in E2E_BUILD_DONE when it is built, and
+	// TimeoutSeconds counts from then on. The two together are the most the
+	// suite can take. 0 (the default): TimeoutSeconds covers it all.
+	BuildTimeoutSeconds int `json:"buildTimeoutSeconds,omitempty"`
 	// Artifacts are files or folders, relative to Dir, that the suite
 	// leaves behind (Playwright's "test-results", a Maestro output folder).
 	// When the suite fails they are copied into its report folder under
@@ -160,8 +171,11 @@ func e2eSuitesToRun(files []string, suites []E2ESuite, all bool, goos string) []
 // "End-to-end tests" check's name, so the queue dashboard shows each suite as
 // its own line nested under that check, as it does "Tests web" under "Tests".
 func e2eStepName(suite E2ESuite) string {
-	return "End-to-end tests " + suite.Name
+	return e2eCheckName + " " + suite.Name
 }
+
+// e2eCheckName is the step name of the whole check.
+const e2eCheckName = checknames.EndToEnd
 
 // e2eRun is what every suite in one check shares.
 type e2eRun struct {
@@ -186,6 +200,7 @@ func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 		return err
 	}
 	suites := e2eSuitesToRun(files, named, all, runtime.GOOS)
+	printSuiteLabels(w, suites)
 	printE2EReasons(w, files, named, all, runtime.GOOS)
 	if len(suites) == 0 {
 		return nil
@@ -206,7 +221,7 @@ func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 	var failures []string
 	for index, err := range errs {
 		if err != nil {
-			failures = append(failures, fmt.Sprintf("%s: %v", suites[index].Name, err))
+			failures = append(failures, fmt.Sprintf("%s: %v", suites[index].shown(), err))
 		}
 	}
 	if len(failures) > 0 {
@@ -265,7 +280,7 @@ func waitForSuites(w io.Writer, suite E2ESuite, done map[string]chan struct{}) {
 	if len(waiting) == 0 {
 		return
 	}
-	_, _ = fmt.Fprintf(w, "  ⏸ %s starts after: %s\n", e2eStepName(suite), strings.Join(waiting, ", "))
+	_, _ = fmt.Fprintf(w, "  ⏸ %s starts after: %s\n", shownAs(e2eStepName(suite)), strings.Join(waiting, ", "))
 	for _, name := range waiting {
 		<-done[name]
 	}
@@ -350,15 +365,15 @@ func runOrSkipSuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) e
 		printStartTo(w, e2eStepName(suite))
 		printStatusTo(w, e2eStepName(suite), true, "skipped")
 		if !compactMode() {
-			_, _ = fmt.Fprintf(w, "   %s passed before on the same content; skipped\n", suite.Name)
+			_, _ = fmt.Fprintf(w, "   %s passed before on the same content; skipped\n", suite.shown())
 		}
-		_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.Name,
+		_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.shown(),
 			"Skipped: this suite passed before on the same config and staged content.", false)
 		return nil
 	}
 
 	if !compactMode() {
-		_, _ = fmt.Fprintf(w, "   Running %s end-to-end tests...\n", suite.Name)
+		_, _ = fmt.Fprintf(w, "   Running %s end-to-end tests...\n", suite.shown())
 	}
 	output, err := runE2ESuite(w, suite, config, run)
 	if !compactMode() {
@@ -371,18 +386,17 @@ func runOrSkipSuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) e
 			printStatusTo(w, e2eStepName(suite), true, "skipped")
 			printSkippedOnRequest(w, e2eStepName(suite))
 		}
-		_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.Name, "Skipped on request (commit-queue skip).", false)
+		_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.shown(), "Skipped on request (commit-queue skip).", false)
 		return nil
 	}
-	printStatusTo(w, e2eStepName(suite), err == nil, "")
-	report := output
-	if err != nil {
-		report = fmt.Sprintf("%s\n\n%v", output, err)
-	}
-	_ = writeAppRunReport("e2e", e2eReportName(suite), "End-to-end: "+suite.Name, report, err != nil)
-	if err != nil {
+	printStatusTo(w, e2eStepName(suite), err == nil, suiteFailureDetail(err))
+	title := "End-to-end: " + suite.shown()
+	if err == nil {
+		_ = writeAppRunReport("e2e", e2eReportName(suite), title, output, false)
+	} else {
+		writeFailedSuiteReport("e2e", e2eReportName(suite), title, output, err)
 		if copyErr := copyE2EArtifacts(suite); copyErr != nil && !compactMode() {
-			_, _ = fmt.Fprintf(w, "   could not keep %s artifacts: %v\n", suite.Name, copyErr)
+			_, _ = fmt.Fprintf(w, "   could not keep %s artifacts: %v\n", suite.shown(), copyErr)
 		}
 	}
 	if err == nil && key != "" {
@@ -405,6 +419,10 @@ const E2ESlotEnv = "E2E_SLOT"
 // E2EChangedFilesEnv names the variable holding the path of the staged-file
 // list. It is unset under --all-files, which means: run everything.
 const E2EChangedFilesEnv = "E2E_CHANGED_FILES"
+
+// E2EBuildDoneEnv names the variable holding the path of a file that the suite
+// creates once it is built (E2ESuite.BuildTimeoutSeconds).
+const E2EBuildDoneEnv = "E2E_BUILD_DONE"
 
 // runE2ESuite waits for the e2e lock (or a free slot), then prints the
 // suite's start line and runs it with its timeout. The start comes after the
@@ -439,7 +457,17 @@ func runE2ESuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) (str
 	}
 	step := e2eStepName(suite)
 	return steps.runAgainIfPaused(step, func() (string, error) {
-		return runWithTimeout(step, suite.Dir, withEnv(suite.Env, extra), timeout, suite.Command, suite.Args...)
+		limit := suiteLimit{tests: timeout, build: time.Duration(suite.BuildTimeoutSeconds) * time.Second}
+		if limit.build > 0 {
+			dir, err := os.MkdirTemp("", "e2e-build-")
+			if err != nil {
+				return "", fmt.Errorf("create a place for %s: %w", E2EBuildDoneEnv, err)
+			}
+			defer func() { _ = os.RemoveAll(dir) }()
+			limit.built = filepath.Join(dir, "done")
+			extra[E2EBuildDoneEnv] = limit.built
+		}
+		return runWithTimeout(step, suite.Dir, withEnv(suite.Env, extra), limit, suite.Command, suite.Args...)
 	})
 }
 
@@ -465,7 +493,7 @@ const timeoutGrace = 10 * time.Second
 //
 // When step is set, the command is tracked under it, so a skip that arrives
 // while it runs ends it and returns errStepSkipped.
-func runWithTimeout(step, dir string, env map[string]string, timeout time.Duration, name string, args ...string) (string, error) {
+func runWithTimeout(step, dir string, env map[string]string, limit suiteLimit, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
 	if errors.Is(cmd.Err, exec.ErrDot) {
 		cmd.Err = nil
@@ -501,10 +529,12 @@ func runWithTimeout(step, dir string, env map[string]string, timeout time.Durati
 			return stripANSI(output.String()), errStepSkipped
 		}
 		return stripANSI(output.String()), err
-	case <-pauseAwareTimeout(finished, timeout):
+	case timeout := <-limit.expired(finished):
 		proctree.End([]int{cmd.Process.Pid}, timeoutGrace)
-		waitErr := <-done
-		return stripANSI(output.String()), fmt.Errorf("timed out after %s (%w)", timeout, waitErr)
+		timeout.exit = <-done
+		text := stripANSI(output.String())
+		timeout.progress = testProgress(text)
+		return text, timeout
 	}
 }
 

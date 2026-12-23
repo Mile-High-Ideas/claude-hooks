@@ -958,11 +958,25 @@ in `e2eConfig`:
   `ℹ End-to-end tests mobile runs for: apps/mobile (6 files), packages/backend (9 files); 3 ignored`,
   or `does not run: no matching files`. The commit queue dashboard shows it on
   the suite's step, and before the suite starts too.
+- **Label.** `"label": "iOS"` is what the log and the commit queue dashboard show
+  for a suite instead of its `name` (`End-to-end tests iOS` for the suite
+  `mobile`). The name stays its identity: passes, GitHub statuses, `startAfter`,
+  skips, report folders and past timings go by it, so a label can be added or
+  changed at any time.
 - **OS.** A suite with `os` runs only on those `runtime.GOOS` values and is
   skipped silently elsewhere, so a simulator suite can share a config with
   Linux CI.
 - **Timeout.** Past `timeoutSeconds` the suite's whole process group is
-  killed, so servers it started do not outlive it.
+  killed, so servers it started do not outlive it. The suite's status line, the
+  end of the log and its report then say so before anything else, with how far it
+  got: `timed out after 30m (limit timeoutSeconds): 12 tests passed, none failed`.
+- **Build limit.** A first build without a cache can take most of `timeoutSeconds`
+  and leave the tests too little. `"buildTimeoutSeconds": 1800` gives the build a
+  limit of its own: the suite creates the file named in `E2E_BUILD_DONE` once it
+  is built, and `timeoutSeconds` counts from then on. The two together are the
+  most the suite can take. A suite that sets it must create the file, or it is
+  ended when the build limit is up. Without the setting, `timeoutSeconds` covers
+  the build too.
 - **Reports.** `<reportDir>/e2e/<suite>/fullreport.txt`, plus `findings.txt`
   when the suite fails.
 - **Artifacts.** When a suite fails, each `artifacts` path (a file or folder

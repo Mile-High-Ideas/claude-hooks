@@ -95,7 +95,10 @@ type ParsedLog struct {
 	// ChecksSkipped is true for a commit made without any check, on request.
 	ChecksSkipped bool
 	// Reasons is why each suite runs, by step name.
-	Reasons  map[string]string
+	Reasons map[string]string
+	// Labels is what to show for each suite that has a label, by step name.
+	// The log's lines use the label; every step here goes by its name.
+	Labels   map[string]string
 	Steps    []ParsedStep
 	Commit   *CommitLine
 	LastLine *string
@@ -103,7 +106,10 @@ type ParsedLog struct {
 
 // RunStep is one step of a run with absolute times.
 type RunStep struct {
-	Name       string     `json:"name"`
+	Name string `json:"name"`
+	// Label is what to show instead of Name, for a suite whose config gives
+	// it one.
+	Label      string     `json:"label,omitempty"`
 	Seq        int        `json:"seq"`
 	StartedAt  *int64     `json:"startedAt"`
 	EndedAt    *int64     `json:"endedAt"`
@@ -194,6 +200,8 @@ type RunInput struct {
 	RepoKey string
 	Repo    string
 	Text    string
+	// StepsText is the run's steps file (StepsFile), read while it runs.
+	StepsText string
 	// LogBirthMs is when the log file was created, if the filesystem says.
 	LogBirthMs *int64
 	LogMtimeMs int64
@@ -217,7 +225,10 @@ type Summary struct {
 
 // StepStat is the distribution of one step's duration across runs.
 type StepStat struct {
-	Name    string `json:"name"`
+	Name string `json:"name"`
+	// Label is what to show instead of Name, as the newest run that has one
+	// says (RunStep.Label).
+	Label   string `json:"label,omitempty"`
 	Derived bool   `json:"derived"`
 	// Group is true for a step that contains others, such as "Tests"
 	// around "Tests web".
@@ -228,6 +239,7 @@ type StepStat struct {
 // NamedDuration is a step name and how long it took.
 type NamedDuration struct {
 	Name       string `json:"name"`
+	Label      string `json:"label,omitempty"`
 	DurationMs int64  `json:"durationMs"`
 }
 
@@ -280,7 +292,9 @@ type LiveStep struct {
 
 // PendingStep is a step a running run has not started, by name.
 type PendingStep struct {
-	Name      string   `json:"name"`
+	Name string `json:"name"`
+	// Label is what to show instead of Name (RunStep.Label).
+	Label     string   `json:"label,omitempty"`
 	TypicalMs *float64 `json:"typicalMs"`
 	// Where is where the step will run, by the run's where.
 	Where *StepWhere `json:"where,omitempty"`
@@ -296,6 +310,8 @@ type RunningView struct {
 	ElapsedMs *int64        `json:"elapsedMs"`
 	Steps     []LiveStep    `json:"steps"`
 	Pending   []PendingStep `json:"pending"`
+	// SkipReach is whether a skip or a pause asked now reaches its checks.
+	SkipReach SkipReach `json:"skipReach"`
 }
 
 // RecentView is a finished run with its test mode.

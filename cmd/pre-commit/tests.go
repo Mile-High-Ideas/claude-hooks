@@ -164,11 +164,6 @@ func runAppTestsCompact(ctx TestRunContext, pm, appName string, appConfig AppCon
 	}
 
 	output, err := runCapturedTestCommand(appCheck, ctx.Env, pm, args...)
-	if errors.Is(err, errStepSkipped) {
-		printStatus(appCheck, true, "skipped")
-		printSkippedOnRequest(os.Stdout, appCheck)
-		return appTestResult{app: appName, output: output}
-	}
 
 	// Retry policy: TestConfig.Retries gives every failed run a
 	// chance to recover from environmental flake. Files listed in
@@ -180,9 +175,16 @@ func runAppTestsCompact(ctx TestRunContext, pm, appName string, appConfig AppCon
 		retries++
 	}
 	retryAttempts := 0
-	for err != nil && retryAttempts < retries {
+	for err != nil && !errors.Is(err, errStepSkipped) && retryAttempts < retries {
 		retryAttempts++
 		output, err = runCapturedTestCommand(appCheck, ctx.Env, pm, args...)
+	}
+
+	// Skipped during its first run or a retry.
+	if errors.Is(err, errStepSkipped) {
+		printStatus(appCheck, true, "skipped")
+		printSkippedOnRequest(os.Stdout, appCheck)
+		return appTestResult{app: appName, output: output}
 	}
 
 	writeTestReport(appName, output, err, reportDir)

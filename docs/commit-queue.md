@@ -118,8 +118,9 @@ commit-queue resume issue-12          # let it go on from where it stopped
     staged when the checks began, unless HEAD has moved. The same happens when
     the hook's `pre-commit` is older than this feature.
   - On a worker, the request travels as every mid-run skip does (see "Remote
-    worker pool"), so the dashboard offers it only where the hook keeps the
-    worker's control file current.
+    worker pool"), so it needs a hook that keeps the worker's control file
+    current; without one the button is disabled and says so. Asked before the
+    worker has started, it is kept, and applies as the checks there start.
   - A run queued by an older `commit-queue`, and a slot held with `acquire`,
     refuse it.
 - **Skip e2e.** Every waiting run of a repo whose `.pre-commit.json` turns on
@@ -160,7 +161,7 @@ commit-queue resume issue-12          # let it go on from where it stopped
   check. Stop, requeue and skip still work on a paused run: what they signal
   is continued first, so it can act on SIGTERM. On a worker this needs the
   same control-file copy as a mid-run skip (`liveSkips`); without it the
-  dashboard offers no Pause for that run. On Windows nothing is frozen, and a
+  dashboard shows Pause disabled for that run, with the reason. On Windows nothing is frozen, and a
   pause only holds back steps that have not started.
 
 What "every process under it" means, for a stop, a requeue, a swap, a skip and
@@ -211,6 +212,14 @@ for example half-formatted if the formatter was cut off; a requeued run
 formats again, but after a plain stop check the worktree's status before
 committing again.
 
+The runner also gives the hooks `COMMIT_QUEUE_STEPS_FILE`
+(`<state>/runs/<repo>/<name>.steps`), where `pre-commit` adds each step's start
+and result as they happen, besides printing them. A hook that runs part of its
+checks beside another part, such as this machine's e2e suites beside a worker's
+checks, may print that part only at the end; the dashboard shows those steps
+from this file meanwhile. Hooks need no change for it. The file goes when the run
+ends, by when the log has every step.
+
 ## Where a run's checks ran
 
 A pre-commit hook that can run its checks somewhere other than this machine
@@ -239,7 +248,13 @@ early in the run:
 - `liveSkips` (optional): `true` when the remote checks read skips asked
   while the run goes on. The hook does this by giving them a control file
   of their own on the worker and keeping it a copy of this run's (see below).
-  Without it the dashboard offers a mid-run skip only for `macChecks`.
+  It can say so only once the worker is up. Until then the dashboard goes by
+  the repository's last run that reached a worker: when that one had it, or
+  there is none, the skip and pause buttons are there from the start, and what
+  is asked early is kept and shows **will skip when checks start**. When the
+  hook passes no skips, the dashboard offers a mid-run skip only for
+  `macChecks`, and shows Skip e2e, Skip all checks and Pause disabled, with the
+  reason as their tooltip.
 
 A run that started with no file, or with one that does not parse, ran on this
 machine: worktrees without remote mode, other repos and runs from before the

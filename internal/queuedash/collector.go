@@ -162,6 +162,7 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 		RepoKey:       repoKey,
 		Repo:          labelFromKey(repoKey),
 		Text:          text,
+		StepsText:     readStepsFile(StepsFile(dir, name)),
 		LogMtimeMs:    logStat.ModTime().UnixMilli(),
 		Exit:          exit,
 		SlotHeld:      holders[repoKey+"/"+name],

@@ -121,7 +121,7 @@ func printStartTo(w io.Writer, name string) {
 	if !compactMode() {
 		return
 	}
-	_, _ = fmt.Fprintf(w, "  ▶ %s %s\n", now.Format("15:04:05"), name)
+	stepLine(w, "  ▶ %s %s\n", now.Format("15:04:05"), shownAs(name))
 }
 
 // consumeStart returns the start time recorded by printStart for name and
@@ -142,12 +142,17 @@ func consumeStart(name string) (time.Time, bool) {
 // checks return early with nothing to look at, and their step would otherwise
 // read as still running on the queue dashboard until the commit ended.
 func finishStep(w io.Writer, name string, err error) {
-	checkStartsMu.Lock()
-	_, open := checkStarts[name]
-	checkStartsMu.Unlock()
-	if open {
+	if stepOpen(name) {
 		printStatusTo(w, name, err == nil, "")
 	}
+}
+
+// stepOpen reports whether the step name has started and has no status line yet.
+func stepOpen(name string) bool {
+	checkStartsMu.Lock()
+	defer checkStartsMu.Unlock()
+	_, open := checkStarts[name]
+	return open
 }
 
 // runStep runs fn as the step name, unless a skip of it was asked, and makes
@@ -235,7 +240,7 @@ func printStatusTo(w io.Writer, name string, passed bool, detail string) {
 	if detail != "" {
 		status = " (" + detail + ")"
 	}
-	_, _ = fmt.Fprintf(w, "  %s %s%s\n", icon, name, status)
+	stepLine(w, "  %s %s%s\n", icon, shownAs(name), status)
 }
 
 // printWarningStatus prints a compact warning status line for a non-blocking check.
@@ -256,7 +261,7 @@ func printWarningStatusTo(w io.Writer, name string, detail string) {
 	if detail != "" {
 		status = " (" + detail + ")"
 	}
-	_, _ = fmt.Fprintf(w, "  ⚠️  %s%s (warning)\n", name, status)
+	stepLine(w, "  ⚠️  %s%s (warning)\n", shownAs(name), status)
 }
 
 // printReportHint prints a pointer to the report directory for a failed check.
@@ -453,6 +458,7 @@ func run() error {
 	// Register warning-only checks so printStatus downgrades their failures
 	// from ❌ to ⚠️ and matches the routing collectResult applies.
 	registerWarningChecks(config.WarningChecks)
+	registerSuiteLabels(config.E2E.Suites)
 
 	// Set up report directory from config if not provided via flag
 	if reportDir == "" && config.ReportDir != "" {
@@ -1038,6 +1044,7 @@ func runStandalone() error {
 	// Register warning-only checks so printStatus downgrades their failures
 	// from ❌ to ⚠️ and matches the routing collectResult applies.
 	registerWarningChecks(config.WarningChecks)
+	registerSuiteLabels(config.E2E.Suites)
 
 	// Set up report directory from config if not provided via flag
 	if reportDir == "" && config.ReportDir != "" {

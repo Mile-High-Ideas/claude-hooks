@@ -178,12 +178,12 @@
       }
       .steps {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
         gap: 4px 12px;
       }
       /* A remote run marks each check with where it ran, which needs room. */
       .steps.split {
-        grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
       }
       .step .where-mark {
         flex-shrink: 0;
@@ -191,17 +191,15 @@
       }
       .step {
         display: flex;
-        gap: 6px;
+        flex-wrap: wrap;
+        gap: 2px 6px;
         align-items: baseline;
         min-width: 0;
         padding: 2px 0;
       }
+      /* Room for a suite's whole name first; the rest goes below it if need be. */
       .step .label {
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        flex: 1 1 185px;
       }
       .step .time {
         font-family: var(--mono);
@@ -250,6 +248,14 @@
         .dot.running {
           animation: none;
         }
+      }
+      .unavailable {
+        display: inline-flex;
+        cursor: not-allowed;
+      }
+      .unavailable button {
+        opacity: 0.5;
+        pointer-events: none;
       }
       .step .reason {
         display: block;
@@ -376,6 +382,36 @@
       button.remove:disabled {
         color: var(--muted);
         cursor: default;
+      }
+      /* Text on one line that is cut off where it does not fit. This is the only
+         place that cuts text: whatever has the class shows all of it on hover and
+         on keyboard focus (the "cut" functions below). */
+      .cut {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .cut:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+      #tip {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        max-width: min(520px, calc(100vw - 16px));
+        padding: 6px 9px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: 0 4px 16px rgb(0 0 0 / 18%);
+        font-size: 12.5px;
+        line-height: 1.4;
+        white-space: pre-line;
+        overflow-wrap: anywhere;
+        pointer-events: none;
       }
       .sr-only {
         position: absolute;
@@ -599,16 +635,15 @@
       }
       .tl-row {
         display: grid;
-        grid-template-columns: minmax(110px, 190px) 1fr 64px 52px;
+        grid-template-columns: minmax(110px, 260px) minmax(60px, 1fr) 64px 52px;
         gap: 8px;
         align-items: center;
         font-size: 12.5px;
         padding: 1px 0;
       }
       .tl-row .tl-name {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+        overflow-wrap: anywhere;
+        line-height: 1.3;
       }
       .tl-track {
         position: relative;
@@ -823,9 +858,6 @@
         cursor: pointer;
       }
       .rv-nav button.rv-file .rv-name {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
         direction: rtl;
         text-align: left;
       }
@@ -912,6 +944,7 @@
     </style>
   </head>
   <body>
+    <div id="tip" role="tooltip" popover="manual"></div>
     <main>
       <header>
         <h1>Commit queue</h1>
@@ -1035,9 +1068,140 @@
           : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${time}`;
       }
 
+      // What to call a step: its suite's label, else its name. Skips, reports
+      // and groups go by the name.
+      function shownName(step) {
+        return step.label || step.name;
+      }
+
       function isGroup(name, names) {
         return names.some((other) => other.startsWith(`${name} `));
       }
+
+      // Text cut off by the "cut" class shows whole in #tip, on hover and on
+      // keyboard focus. The page redraws its parts every few seconds, which
+      // replaces the element under the pointer or in focus, so #tip lives
+      // outside them, and after a redraw it finds the element's successor.
+      const tip = { by: null, el: null, x: 0, y: 0, focus: null };
+
+      function isCut(el) {
+        return el.scrollWidth > el.clientWidth;
+      }
+
+      function allCuts() {
+        return [...document.querySelectorAll('.cut')];
+      }
+
+      // Everything el says, with the tooltips it and its row have of their own.
+      // Those are put away meanwhile, or the browser would show them on top.
+      function fullText(el) {
+        const lines = [el.innerText.trim()];
+        for (let at = el; at && at !== document.body; at = at.parentElement) {
+          const title = at.getAttribute('title') ?? at.dataset.title;
+          if (!title) continue;
+          at.dataset.title = title;
+          at.removeAttribute('title');
+          for (const line of title.split('\n')) {
+            if (!lines.some((l) => l.includes(line.replace(/^Runs for: /, '')))) lines.push(line);
+          }
+        }
+        return lines.join('\n');
+      }
+
+      function hideTip() {
+        const box = $('tip');
+        for (let at = tip.el; at && at !== document.body; at = at.parentElement) {
+          if (at.dataset.title) at.setAttribute('title', at.dataset.title);
+          delete at.dataset.title;
+        }
+        tip.el = null;
+        tip.by = null;
+        if (box.matches(':popover-open')) box.hidePopover();
+      }
+
+      function showTip(el, by) {
+        const box = $('tip');
+        if (tip.el && tip.el !== el) hideTip();
+        tip.el = el;
+        tip.by = by;
+        const text = fullText(el);
+        if (box.textContent !== text) box.textContent = text;
+        // Shown again so that it is above a dialog opened since.
+        if (!box.matches(':popover-open')) box.showPopover();
+        const at = el.getBoundingClientRect();
+        const size = box.getBoundingClientRect();
+        const below = at.bottom + 6 + size.height <= window.innerHeight;
+        box.style.left = `${Math.max(8, Math.min(at.left, window.innerWidth - size.width - 8))}px`;
+        box.style.top = `${below ? at.bottom + 6 : Math.max(8, at.top - size.height - 6)}px`;
+      }
+
+      function hoverTip(target) {
+        const el = target?.closest?.('.cut');
+        if (el && isCut(el)) showTip(el, 'pointer');
+        else if (tip.by === 'pointer') hideTip();
+      }
+
+      // After a redraw or a resize: what is cut off can be reached with Tab, the
+      // focus is back where it was, and an open tooltip is about what is there now.
+      function refreshCuts() {
+        const cuts = allCuts();
+        for (const el of cuts) {
+          if (el.closest('button, a')) continue;
+          if (isCut(el)) el.tabIndex = 0;
+          else el.removeAttribute('tabindex');
+        }
+        if (tip.focus && document.activeElement === document.body) {
+          const same = cuts.filter((el) => el.innerText === tip.focus.text);
+          same[Math.min(tip.focus.index, same.length - 1)]?.focus({ preventScroll: true });
+        }
+        if (tip.by === 'pointer') hoverTip(document.elementFromPoint(tip.x, tip.y));
+        else if (tip.by === 'focus' && !tip.el.isConnected) hideTip();
+      }
+
+      function watchCuts() {
+        document.addEventListener('pointermove', (event) => {
+          tip.x = event.clientX;
+          tip.y = event.clientY;
+        }, { passive: true });
+        document.addEventListener('pointerover', (event) => {
+          tip.x = event.clientX;
+          tip.y = event.clientY;
+          hoverTip(event.target);
+        });
+        document.documentElement.addEventListener('pointerleave', () => {
+          if (tip.by === 'pointer') hideTip();
+        });
+        document.addEventListener('focusin', (event) => {
+          const holder = event.target;
+          const el = holder.matches('.cut') ? holder : holder.querySelector?.('.cut');
+          if (!el || !isCut(el)) return;
+          if (holder === el) {
+            const same = allCuts().filter((other) => other.innerText === el.innerText);
+            tip.focus = { text: el.innerText, index: same.indexOf(el) };
+          }
+          showTip(el, 'focus');
+        });
+        document.addEventListener('focusout', (event) => {
+          const left = event.target;
+          // A redraw takes the element away; only moving on ends the focus.
+          queueMicrotask(() => {
+            if (!left.isConnected) return;
+            tip.focus = null;
+            if (tip.by === 'focus') hideTip();
+          });
+        });
+        document.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape' && tip.el) hideTip();
+        });
+        document.addEventListener('scroll', () => {
+          if (tip.el) hideTip();
+        }, { capture: true, passive: true });
+        window.addEventListener('resize', refreshCuts);
+        new MutationObserver((changes) => {
+          if (changes.some((c) => c.target !== $('tip'))) refreshCuts();
+        }).observe(document.body, { childList: true, subtree: true });
+      }
+      watchCuts();
 
       function stepTime(step) {
         const shown =
@@ -1082,9 +1246,9 @@
             const cls = s.derived ? 'derived' : s.result;
             const shown =
               s.endedAt === null ? stop - s.startedAt : s.durationMs;
-            return `<div class="tl-row"><span class="tl-name" title="${esc([s.name, reasonText(s)].filter(Boolean).join('\n'))}">${stepWhereMark(run, s.where)}${esc(s.name)}</span>
+            return `<div class="tl-row"><span class="tl-name" title="${esc([shownName(s), reasonText(s)].filter(Boolean).join('\n'))}">${stepWhereMark(run, s.where)}${esc(shownName(s))}</span>
       <div class="tl-track"><span class="${esc(cls)}" style="left:${left.toFixed(2)}%;width:${width.toFixed(2)}%"></span></div>
-      <span class="num">${dur(shown)}</span>${stepReportButton(run, s.name) || '<span></span>'}</div>`;
+      <span class="num">${dur(shown)}</span>${stepReportButton(run, s) || '<span></span>'}</div>`;
           })
           .join('');
         return `<div class="timeline">${rows}
@@ -1101,13 +1265,12 @@
         return (steps ?? []).some((name) => name === E2E_STEP || name.startsWith(`${E2E_STEP} `));
       }
 
-      // Whether a skip asked now reaches step. Checks on this machine read the
-      // run's control file as it changes. A remote worker's checks read it
-      // too when the hook keeps a copy there (where.liveSkips); otherwise they
-      // got the skip list once, when the commit started, and only the checks
-      // on this Mac (where.macChecks) take a later skip.
-      function skippableNow(run, step) {
-        if (run.where?.location !== 'remote' || run.where.liveSkips) return true;
+      // Whether a skip asked now reaches step, at once or when the run's
+      // worker starts (run.skipReach). When it never does, the checks there got
+      // the skip list once, as the commit started, and only the checks on
+      // this Mac (where.macChecks) take a later skip.
+      function skipReaches(run, step) {
+        if (run.skipReach !== 'never') return true;
         return (run.where.macChecks ?? []).some(
           (check) => step === check || step.startsWith(`${check} `),
         );
@@ -1120,6 +1283,40 @@
         const seen = (run.steps ?? []).filter((s) => isE2E(s.name));
         if (!seen.length || seen.some((s) => s.result === 'running')) return false;
         return !(run.pending ?? []).some((p) => isE2E(p.name));
+      }
+
+      // Whether step waits for the run's worker to start, which reads a skip
+      // asked meanwhile as its checks start.
+      function waitsForWorker(run, step) {
+        return run.skipReach === 'starting' &&
+          !(run.where?.macChecks ?? []).some(
+            (check) => step === check || step.startsWith(`${check} `),
+          );
+      }
+
+      function workerName(run) {
+        return run.where?.label || 'the worker';
+      }
+
+      // A button that is there but cannot work for this run, and why. The
+      // reason is on a span because a disabled button shows no tooltip in
+      // every browser.
+      function unavailableButton(label, reason) {
+        return `<span class="unavailable" title="${esc(reason)}"><button type="button" disabled
+          aria-label="${esc(`${label}: not available. ${reason}`)}">${esc(label)}</button></span>`;
+      }
+
+      function neverReachedReason(run) {
+        return `This run's checks on ${workerName(run)} cannot be reached: the repository's commit hook does not pass a skip or a pause on to the worker. Stop still works.`;
+      }
+
+      // What was asked of a run whose worker has not started waits for it.
+      function skippingBadge(run) {
+        if (!run.skipChecksAsked) return '';
+        if (run.skipReach === 'starting') {
+          return `<span class="badge warn" title="${esc(`Kept for this run: its checks on ${workerName(run)} are skipped as soon as they start. A check on this Mac that writes files finishes first.`)}">will skip when checks start</span>`;
+        }
+        return '<span class="badge warn">skipping checks</span>';
       }
 
       // "e2e skipped" on a run whose e2e someone asked to skip: no e2e pass
@@ -1151,14 +1348,17 @@
       }
 
       // Skip all checks: a waiting run commits at once, a running one ends
-      // its suites, starts nothing more and commits. A remote run whose checks
-      // cannot be reached mid-run gets no button, as for Pause.
+      // its checks, starts nothing more and commits. Asked before its worker
+      // starts, it waits for it. A run it cannot work for says why.
       function skipChecksButton(run, slots) {
         if (!run.repoKey) return '';
         if (slots) {
           const slot = slots.find((s) => s.owner === run.name && s.repoKey === run.repoKey);
-          if (!slot?.canSkipChecks || run.skipChecksAsked) return '';
-          if (run.where?.location === 'remote' && !run.where.liveSkips) return '';
+          if (!slot || run.skipChecksAsked) return '';
+          if (!slot.canSkipChecks) {
+            return unavailableButton('Skip all checks', 'This run was started by an older commit-queue, which cannot skip all its checks.');
+          }
+          if (run.skipReach === 'never') return unavailableButton('Skip all checks', neverReachedReason(run));
           return actionButton(run, 'skip-checks', 'Skip all checks',
             'Let this commit through without its remaining checks. Running checks are ended, except one that writes files, such as a formatter; one that has failed no longer blocks it.');
         }
@@ -1176,7 +1376,8 @@
         // skip already asked can still be taken back.
         if (!run.hasE2E && !asked) return '';
         if (asked && !waiting) return '';
-        if (!asked && !waiting && (!skippableNow(run, E2E_STEP) || e2eFinished(run))) return '';
+        if (!waiting && e2eFinished(run)) return '';
+        if (!waiting && !skipReaches(run, E2E_STEP)) return unavailableButton('Skip e2e', neverReachedReason(run));
         const title = asked
           ? 'Run this commit\'s e2e suites after all'
           : 'Skip every e2e suite of this commit; no e2e pass is recorded for its content';
@@ -1188,12 +1389,12 @@
       // Pause freezes a running commit's checks where they are; it keeps
       // its slot, so its CPU goes to the other runs. The checks read the
       // run's control file as it changes: on this Mac always, on a worker
-      // only when the hook keeps a copy there (where.liveSkips), so a remote
-      // run without one gets no button.
+      // only when the hook keeps a copy there, so a run whose hook does not
+      // says why it cannot be paused.
       function pauseButton(run) {
         if (!run.repoKey) return '';
         const paused = run.pausedAt > 0;
-        if (!paused && run.where?.location === 'remote' && !run.where.liveSkips) return '';
+        if (!paused && run.skipReach === 'never') return unavailableButton('Pause', neverReachedReason(run));
         const title = paused
           ? 'Let this commit\'s checks go on from where they were frozen'
           : 'Freeze this commit\'s checks where they are. It keeps its slot and its CPU goes to the other runs; a test that fails after the pause is run again once.';
@@ -1214,29 +1415,34 @@
       // What a step the run was asked to skip says. A check this machine runs
       // reads the skip list as it changes, so "skip requested" is the truth.
       // A check a remote worker runs that cannot take a skip mid-run
-      // (skippableNow) saw only the list its commit started with, and only if
+      // (skipReaches) saw only the list its commit started with, and only if
       // the repository's hook forwards it: once such a step is running, the
       // skip did not reach it, and the badge says so instead of promising one.
-      function skipAskedBadge(run, step, running) {
-        if (skippableNow(run, step)) return '<span class="badge warn skip-asked">skip requested</span>';
-        const worker = run.where?.label || 'the worker';
-        if (running) {
-          return `<span class="badge bad skip-missed" title="${esc(`Skip asked, but ${step} is running on ${worker}: its checks never got the skip (the commit's hook does not forward COMMIT_QUEUE_SKIP, or the skip came after the commit started), and a running check there cannot be stopped from here`)}">not skipped on ${esc(worker)}</span>`;
+      function skipAskedBadge(run, step, shown, running) {
+        const worker = workerName(run);
+        if (waitsForWorker(run, step)) {
+          return `<span class="badge warn skip-asked" title="${esc(`Kept for this run: ${worker} reads it as its checks start`)}">will skip when it starts</span>`;
         }
-        return `<span class="badge warn skip-asked" title="${esc(`Reaches ${step} on ${worker} only if the commit started with the skip and its hook forwards COMMIT_QUEUE_SKIP; it cannot be stopped there once running`)}">skip requested (if ${esc(worker)} got it)</span>`;
+        if (skipReaches(run, step)) return '<span class="badge warn skip-asked">skip requested</span>';
+        if (running) {
+          return `<span class="badge bad skip-missed" title="${esc(`Skip asked, but ${shown} is running on ${worker}: its checks never got the skip (the commit's hook does not forward COMMIT_QUEUE_SKIP, or the skip came after the commit started), and a running check there cannot be stopped from here`)}">not skipped on ${esc(worker)}</span>`;
+        }
+        return `<span class="badge warn skip-asked" title="${esc(`Reaches ${shown} on ${worker} only if the commit started with the skip and its hook forwards COMMIT_QUEUE_SKIP; it cannot be stopped there once running`)}">skip requested (if ${esc(worker)} got it)</span>`;
       }
 
-      function skipControl(run, step, running = false) {
+      function skipControl(run, item, running = false) {
+        const step = item.name;
+        const shown = shownName(item);
         const asked = (run.skipRequested ?? []).some(
           (name) => step === name || step.startsWith(`${name} `),
         );
-        if (asked) return skipAskedBadge(run, step, running);
+        if (asked) return skipAskedBadge(run, step, shown, running);
         if (!run.repoKey) return '';
-        if (!skippableNow(run, step)) return '';
+        if (!skipReaches(run, step)) return '';
         return `<button type="button" class="skip-step" data-repo-key="${esc(run.repoKey)}"
           data-name="${esc(run.name)}" data-step="${esc(step)}"
-          title="Skip ${esc(step)}: it will not start, or is ended if it is running (one that writes files, such as a formatter, finishes)"
-          aria-label="Skip ${esc(step)} in ${esc(run.name)}">skip</button>`;
+          title="Skip ${esc(shown)}: it will not start, or is ended if it is running (one that writes files, such as a formatter, finishes)"
+          aria-label="Skip ${esc(shown)} in ${esc(run.name)}">skip</button>`;
       }
 
       // Why a suite runs: which of its paths the commit changed, and how many
@@ -1259,16 +1465,16 @@
           (
             s,
           ) => `<div class="step ${esc(s.result)}" title="${esc([s.note, reasonText(s)].filter(Boolean).join('\n'))}">
-      <i class="dot ${esc(s.result)}"></i><span class="label">${esc(s.name)}${reasonNote(s)}</span>
+      <i class="dot ${esc(s.result)}"></i><span class="label cut">${esc(shownName(s))}${reasonNote(s)}</span>
       ${stepWhereMark(run, s.where)}
-      ${s.result === 'running' ? skipControl(run, s.name, true) : ''}
-      <span class="time">${esc(stepTime(s))}</span>${stepReportButton(run, s.name)}</div>`,
+      ${s.result === 'running' ? skipControl(run, s, true) : ''}
+      <span class="time">${esc(stepTime(s))}</span>${stepReportButton(run, s)}</div>`,
         );
         const pending = run.pending.map(
           (p) => `<div class="step pending">
-      <i class="dot pending"></i><span class="label" title="${esc(reasonText(p))}">${esc(p.name)}${reasonNote(p)}</span>
+      <i class="dot pending"></i><span class="label cut" title="${esc(reasonText(p))}">${esc(shownName(p))}${reasonNote(p)}</span>
       ${stepWhereMark(run, p.where)}
-      ${skipControl(run, p.name)}
+      ${skipControl(run, p)}
       <span class="time">${p.typicalMs === null ? '' : '~' + dur(p.typicalMs)}</span></div>`,
         );
         const split = run.where?.location === 'remote' ? ' split' : '';
@@ -1304,7 +1510,7 @@
       ${testModeBadge(run.testMode)}
       ${failing ? '<span class="badge bad">a step failed</span>' : ''}
       ${pausedBadge(run, state.generatedAt)}
-      ${run.skipChecksAsked ? '<span class="badge warn">skipping checks</span>' : ''}
+      ${skippingBadge(run)}
       ${e2eSkippedBadge(run)}
       ${run.requeues ? `<span class="badge tag">requeued${run.requeues > 1 ? ` ×${run.requeues}` : ''}</span>` : ''}
       <span class="card-actions">
@@ -1410,7 +1616,7 @@
         const where =
           r.slotAcquiredAt === null
             ? 'while waiting for a slot'
-            : `in slot-${esc(r.slot)}${last ? `, last step ${esc(last.name)}` : ''}`;
+            : `in slot-${esc(r.slot)}${last ? `, last step ${esc(shownName(last))}` : ''}`;
         return `<tr><td>${esc(r.name)}${whereBadge(r.where)}</td><td class="mono hide-sm">${esc(r.branch ?? '')}</td>
         <td>${where}</td><td class="num">${clock(r.queuedAt)}</td>
         <td>${held ? `<span class="mono">commit-queue release ${esc(r.name)}</span>` : removeButton(r)}</td></tr>`;
@@ -1805,7 +2011,7 @@
           const rows = b.steps
             .map(
               (s) => `<tr class="${s.group ? 'group' : ''}">
-      <td>${esc(s.name)} ${s.group ? '<span class="badge tag">group</span>' : ''}${s.derived ? ' <span class="badge tag">unstamped</span>' : ''}</td>
+      <td>${esc(shownName(s))} ${s.group ? '<span class="badge tag">group</span>' : ''}${s.derived ? ' <span class="badge tag">unstamped</span>' : ''}</td>
       <td class="num hide-sm">${s.count}</td><td class="num">${dur(s.p50)}</td>
       <td class="num">${dur(s.p95)}</td><td class="num hide-sm">${dur(s.max)}</td>
       <td class="barcell"><div class="hbar" title="p50 ${dur(s.p50)}, p95 ${dur(s.p95)}">
@@ -1831,7 +2037,7 @@
           ) => `<tr><td>${esc(r.name)}${whereBadge(r.where)}</td><td class="mono hide-sm">${esc(r.branch ?? '')}</td>
         <td>${exitBadge(r.exitCode)}</td><td class="num">${clock(r.finishedAt)}</td>
         <td class="num">${dur(r.runMs)}</td><td class="num hide-sm">${dur(r.slotWaitMs)}</td>
-        <td class="hide-sm">${r.slowestStep ? `${esc(r.slowestStep.name)} (${dur(r.slowestStep.durationMs)})` : '-'}</td></tr>`,
+        <td class="hide-sm">${r.slowestStep ? `${esc(shownName(r.slowestStep))} (${dur(r.slowestStep.durationMs)})` : '-'}</td></tr>`,
         )
         .join('')}
       </tbody></table></div>`;
@@ -2182,14 +2388,15 @@
         return null;
       }
 
-      function stepReportButton(run, name) {
+      function stepReportButton(run, step) {
+        const name = step.name;
         if (!run.reportDir) return '';
         const group = stepReportGroup(run, name);
         if (!group) return '';
         return `<button type="button" class="reports step-report${group.findings ? ' finding' : ''}"
           data-id="${esc(run.id)}" data-name="${esc(run.name)}" data-path="${esc(group.folder)}"
-          title="${esc(name)}: ${group.findings ? 'findings and ' : ''}full report"
-          aria-label="Report for ${esc(name)} in ${esc(run.name)}">report</button>`;
+          title="${esc(shownName(step))}: ${group.findings ? 'findings and ' : ''}full report"
+          aria-label="Report for ${esc(shownName(step))} in ${esc(run.name)}">report</button>`;
       }
 
       // Fetches a run's listing once, or every few seconds while it runs,
@@ -2331,7 +2538,7 @@
           .map((f) => {
             const rel = f.path.startsWith(`${g.name}/`) ? f.path.slice(g.name.length + 1) : f.path;
             return `<button type="button" class="rv-file" data-path="${esc(f.path)}" title="${esc(f.path)}"
-              aria-current="${f.path === viewer.path}"><span class="rv-name">${esc(rel)}</span><span class="rv-size">${size(f.size)}</span></button>`;
+              aria-current="${f.path === viewer.path}"><span class="rv-name cut">${esc(rel)}</span><span class="rv-size">${size(f.size)}</span></button>`;
           })
           .join('')}`,
             )

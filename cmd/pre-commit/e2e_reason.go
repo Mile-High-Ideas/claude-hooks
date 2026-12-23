@@ -40,11 +40,11 @@ func printE2EReasons(w io.Writer, files []string, suites []E2ESuite, all bool, g
 		reason := suite.files().Reason(files)
 		switch {
 		case all:
-			_, _ = fmt.Fprintf(w, "  ℹ %s runs for: --all-files\n", e2eStepName(suite))
+			_, _ = fmt.Fprintf(w, "  ℹ %s runs for: --all-files\n", shownAs(e2eStepName(suite)))
 		case reason.Runs():
-			_, _ = fmt.Fprintf(w, "  ℹ %s runs for: %s\n", e2eStepName(suite), reason)
+			_, _ = fmt.Fprintf(w, "  ℹ %s runs for: %s\n", shownAs(e2eStepName(suite)), reason)
 		default:
-			_, _ = fmt.Fprintf(w, "  ℹ %s does not run: %s\n", e2eStepName(suite), reason)
+			_, _ = fmt.Fprintf(w, "  ℹ %s does not run: %s\n", shownAs(e2eStepName(suite)), reason)
 		}
 	}
 }

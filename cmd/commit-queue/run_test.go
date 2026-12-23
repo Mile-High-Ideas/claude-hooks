@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -237,5 +238,36 @@ func TestRunHandsItsHooksTheWhereFile(t *testing.T) {
 				t.Errorf("where label after the run = %q, want %q", got, tt.wantLabel)
 			}
 		})
+	}
+}
+
+// The hook gets a steps file of the run's own, which is gone once the run is over.
+func TestRunGivesItsHookAStepsFile(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell hook")
+	}
+	state := isolate(t)
+	commitIdentity(t)
+	repo := newRepo(t)
+	info, err := resolveRepo(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := queuedash.StepsFile(filepath.Join(state, "runs", info.Key), "steps")
+	writeFile(t, want, "  ▶ 10:00:00 Left by an earlier run\n")
+	seen := filepath.Join(t.TempDir(), "seen")
+	writeFile(t, filepath.Join(repo, ".git", "hooks", "pre-commit"), "#!/bin/sh\n"+
+		"[ -e \"$"+StepsFileEnv+"\" ] && echo stale > '"+seen+"'\n"+
+		"echo x >> \"$"+StepsFileEnv+"\" && echo \"$"+StepsFileEnv+"\" >> '"+seen+"'\n")
+	writeFile(t, filepath.Join(repo, "a.txt"), "a\n")
+	git(t, repo, "add", "a.txt")
+	if code := runCommit("steps", repo, []string{"-m", "feat: a"}, 0, runOptions{}); code != 0 {
+		t.Fatalf("runCommit = %d", code)
+	}
+	if got := strings.TrimSpace(readFile(t, seen)); got != want {
+		t.Errorf("the hook saw %q, want an empty place at %q", got, want)
+	}
+	if _, err := os.Stat(want); !os.IsNotExist(err) {
+		t.Errorf("the steps file is still there: %v", err)
 	}
 }

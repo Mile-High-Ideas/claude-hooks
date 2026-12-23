@@ -1,0 +1,3 @@
+kind: Fixed
+body: A test suite skipped while it was being retried counts as skipped, not failed
+time: 2026-12-22T14:13:38.880905-07:00
