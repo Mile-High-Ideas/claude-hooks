@@ -971,6 +971,16 @@ in `e2eConfig`:
   is on another machine, and leave the order as it is on a Mac that runs them
   all. It needs `parallel`. Only `convex.stageGenerated` still comes first: a
   suite never starts before the files its pass is recorded for are staged.
+- **End on failure.** With `"endOnFailure": true`, a check that blocks the commit
+  ends the running suites as it fails, and none starts after it: their result
+  could not change the commit's. Each shows as `ended: <check> failed`, neither
+  passed nor failed, with no findings, and records no pass; the run fails for
+  the check that failed. A suite that fails ends nothing, since what the others
+  find is still of use, and neither does a check in `warningChecks` or a run whose
+  checks are all being skipped. Suites of the same run on another machine end too,
+  where the hook runs `commit-queue worker sync-control` beside the remote checks;
+  the part whose suites ended there exits non-zero.
+  Off by default.
 - **Ignored files.** `ignore` lists files that do not run a suite although they
   are under its `paths`, such as release notes, docs and unit tests. The list in
   `e2eConfig` applies to every suite, and a suite's own `ignore` adds to it. A

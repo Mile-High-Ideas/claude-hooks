@@ -1,0 +1,3 @@
+kind: Added
+body: 'e2e suites can end as soon as another check blocks the commit, with `endOnFailure` in `e2eConfig` (off by default): they show as ended with the check that failed, on every machine the run uses, and record no pass'
+time: 2026-12-23T12:23:01.1-07:00

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/milehighideas/claude-hooks/internal/commitqueue"
 )
 
 // WhereFile's liveSkips key, which sync-control sets once the worker has a
@@ -26,6 +28,10 @@ const liveSkipsKey = "liveSkips"
 // control file (worker_use_control).
 var controlFileLine = regexp.MustCompile(`^\[worker\] control file: (\S.*?)\s*$`)
 
+// endingSuitesLine is what pre-commit prints on the worker when a failed check
+// ends the run's e2e suites.
+var endingSuitesLine = regexp.MustCompile(`^` + regexp.QuoteMeta(commitqueue.EndingSuitesPrefix) + `(\S.*?)\s*$`)
+
 const syncControlUsage = `usage:
   commit-queue worker sync-control --host <ssh host> --watch <run output file>
       [--every 2s] [--ssh-option Key=Value]... [--ssh <client>]
@@ -35,7 +41,9 @@ Runs beside a remote pre-commit run, on this machine. Once the run's output
 from worker_use_control), it copies this run's control file
 ($COMMIT_QUEUE_CONTROL) there every --every while it changes, through
 --ssh-option (a ControlPath, to share the run's connection), and marks the
-run's where file ($COMMIT_QUEUE_WHERE_FILE) liveSkips. It prints nothing and
+run's where file ($COMMIT_QUEUE_WHERE_FILE) liveSkips. When the output says a
+failed check ends the run's e2e suites, it notes that in the control file, for
+the suites that run on this machine. It prints nothing and
 always exits 0; SIGTERM stops it after the copy in progress, if any.
 `
 
@@ -114,7 +122,11 @@ func syncControl(ctx context.Context, opts syncControlOptions) {
 	}
 	markLiveSkips(opts.where)
 	var sent []byte
+	ended := false
 	for {
+		// Before the wait, and once more when the run is over: a check that
+		// fails last ends the worker's run at once.
+		ended = ended || endLocalSuites(opts)
 		if data, ok := readLocalControl(opts.local); ok && !bytes.Equal(data, sent) {
 			if pushControl(opts, remote, data) == nil {
 				sent = data
@@ -122,10 +134,21 @@ func syncControl(ctx context.Context, opts syncControlOptions) {
 		}
 		select {
 		case <-ctx.Done():
+			if !ended {
+				endLocalSuites(opts)
+			}
 			return
 		case <-time.After(opts.every):
 		}
 	}
+}
+
+// endLocalSuites passes on that a check failed on the worker, when its output
+// says it ends the run's e2e suites: this machine may run some of them. It
+// reports whether that is done.
+func endLocalSuites(opts syncControlOptions) bool {
+	reason := findInOutput(opts.watch, endingSuitesLine)
+	return reason != "" && commitqueue.EndSuites(opts.local, reason) == nil
 }
 
 // waitForControlLine polls the run's output for the worker's control file
@@ -144,6 +167,12 @@ func waitForControlLine(ctx context.Context, path string) string {
 }
 
 func findControlLine(path string) string {
+	return findInOutput(path, controlFileLine)
+}
+
+// findInOutput returns what line captures in the first line of path it matches,
+// or "".
+func findInOutput(path string, line *regexp.Regexp) string {
 	file, err := os.Open(path)
 	if err != nil {
 		return ""
@@ -152,7 +181,7 @@ func findControlLine(path string) string {
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
 	for scanner.Scan() {
-		if m := controlFileLine.FindStringSubmatch(scanner.Text()); m != nil {
+		if m := line.FindStringSubmatch(scanner.Text()); m != nil {
 			return m[1]
 		}
 	}

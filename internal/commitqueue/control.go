@@ -32,6 +32,31 @@ type RunControl struct {
 	// SkipChecks lets the commit through without its remaining checks
 	// (Queue.SkipChecks).
 	SkipChecks bool `json:"skipChecks,omitempty"`
+	// EndSuites, when set, ends the run's e2e suites early and says why, such
+	// as "Typecheck failed": a check on the run's worker failed, so the
+	// commit is blocked whatever the suites on this machine find (EndSuites).
+	EndSuites string `json:"endSuites,omitempty"`
+}
+
+// EndingSuitesPrefix starts the line pre-commit prints when a failed check ends
+// the run's e2e suites; the reason follows.
+const EndingSuitesPrefix = "  ⏹ ending the end-to-end tests: "
+
+// EndSuites asks the run with the control file path, as its runner handed it to
+// the hook, to end its e2e suites for reason. The first reason stays.
+func EndSuites(path, reason string) error {
+	// <state>/control/<repo key>/<name>.json
+	q, err := New(Options{Dir: filepath.Dir(filepath.Dir(filepath.Dir(path)))})
+	if err != nil {
+		return err
+	}
+	return q.withLock(func() error {
+		return changeControl(path, func(ctl *RunControl) {
+			if ctl.EndSuites == "" {
+				ctl.EndSuites = reason
+			}
+		})
+	})
 }
 
 // Paused reports whether the run was asked to pause.
@@ -81,7 +106,12 @@ func (q *Queue) UpdateControl(ref RunRef, change func(*RunControl)) error {
 
 // updateControlLocked is UpdateControl for a caller that holds the lock.
 func (q *Queue) updateControlLocked(ref RunRef, change func(*RunControl)) error {
-	path := q.ControlPath(ref)
+	return changeControl(q.ControlPath(ref), change)
+}
+
+// changeControl applies change to the control file path. The caller holds the
+// lock.
+func changeControl(path string, change func(*RunControl)) error {
 	ctl, err := readControl(path)
 	if err != nil {
 		return err
@@ -113,6 +143,8 @@ func (q *Queue) TakeRequeue(ref RunRef) (Requeued, error) {
 	err := q.UpdateControl(ref, func(ctl *RunControl) {
 		asked = Requeued{Position: ctl.RequeueAt, Hold: ctl.RequeueHeld}
 		ctl.RequeueAt, ctl.RequeueHeld = 0, false
+		// It was about the attempt that ends here.
+		ctl.EndSuites = ""
 	})
 	return asked, err
 }

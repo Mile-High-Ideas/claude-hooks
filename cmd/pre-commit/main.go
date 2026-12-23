@@ -624,7 +624,11 @@ func run() error {
 				}
 				waitForE2EStart(os.Stdout, signals, e2eWaitsFor)
 			}
-			collectResult(configKey, runCheck(os.Stdout, displayName, configKey, fn))
+			err := runCheck(os.Stdout, displayName, configKey, fn)
+			collectResult(configKey, err)
+			if err != nil && config.E2E.EndOnFailure && configKey != "e2e" && !config.IsWarningCheck(configKey) {
+				endSuitesFor(os.Stdout, displayName)
+			}
 		}()
 	}
 
@@ -680,6 +684,10 @@ func run() error {
 			if err := checkE2E(os.Stdout, stagedFiles, allFiles, e2eConfig); err != nil {
 				printStatus("End-to-end tests", false, "")
 				return err
+			}
+			if reason := steps.endedSuites(); reason != "" {
+				printEnded(os.Stdout, "End-to-end tests", reason)
+				return steps.endedElsewhere()
 			}
 			printStatus("End-to-end tests", true, "")
 			return nil
@@ -1270,7 +1278,10 @@ func runSpecificCheck(name string, config *Config, files []string) error {
 	case "nativeBuild":
 		return checkNativeBuild(files, config.NativeBuild)
 	case "e2e":
-		return checkE2E(os.Stdout, files, allFiles, withNamedSuites(config.E2E, e2eSuites))
+		if err := checkE2E(os.Stdout, files, allFiles, withNamedSuites(config.E2E, e2eSuites)); err != nil {
+			return err
+		}
+		return steps.endedElsewhere()
 	case "oracles":
 		return checkOracles(os.Stdout, files, allFiles, config.Oracles, config.Env)
 	case "convexValidation":

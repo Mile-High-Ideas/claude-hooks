@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'Putting an e2e suite in a `group` no longer makes it run again: its recorded passes go by what it tests, not by how the dashboard groups it'
+time: 2026-12-23T12:23:02.1-07:00

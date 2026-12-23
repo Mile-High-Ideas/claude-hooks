@@ -36,7 +36,8 @@ var (
 // waitForE2ELockUnlessSkipped is waitForE2ELock that gives up with
 // errStepSkipped as soon as step is asked to be skipped, so a suite still
 // queued behind another e2e run does not hold the commit until it gets
-// the lock only to be skipped.
+// the lock only to be skipped. It gives up with errSuiteEnded once the suites
+// are ended early.
 //
 // Waiting suites are served first come, first served, across every process on
 // the machine. One that is paused steps aside, and takes its place again after.
@@ -54,6 +55,9 @@ func waitForE2ELockUnlessSkipped(w io.Writer, paths []string, deadline time.Time
 	for {
 		if step != "" && steps.skipRequested(step) {
 			return nil, 0, errStepSkipped
+		}
+		if step != "" && steps.endReason() != "" {
+			return nil, 0, errSuiteEnded
 		}
 		if steps.pauseRequested() {
 			place.leave()

@@ -44,6 +44,7 @@ func (c *stepControl) refreshLocked() {
 	if ctl, err := commitqueue.ReadControlFile(c.path); err == nil {
 		c.skip = ctl.Skip
 		c.skipAll = ctl.SkipChecks
+		c.end.asked = ctl.EndSuites
 		c.pause.wanted = ctl.Paused()
 	}
 	c.readAt = time.Now()
@@ -149,7 +150,7 @@ func (c *stepControl) takeFrozenDuring(step string) bool {
 // failure and is never run again.
 func (c *stepControl) runAgainIfPaused(step string, run func() (string, error)) (string, error) {
 	output, err := run()
-	if !c.takeFrozenDuring(step) || err == nil || errors.Is(err, errStepSkipped) {
+	if !c.takeFrozenDuring(step) || err == nil || errors.Is(err, errStepSkipped) || errors.Is(err, errSuiteEnded) {
 		return output, err
 	}
 	_, _ = fmt.Fprintf(c.pause.out, "   ↻ %s failed after a pause froze it; running it again\n", step)
