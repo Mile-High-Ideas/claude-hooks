@@ -12,8 +12,8 @@ import (
 // directory trees that mimic real project conventions.
 //
 // Two project styles are covered, matching the two real consumers of this
-// tool — camcoapp (`fileStructure: "grouped"`, validators end with `;`) and
-// upc-me (`fileStructure: "split"`, validators end without `;`). These tests
+// tool — one grouped (`fileStructure: "grouped"`, validators end with `;`) and
+// one split (`fileStructure: "split"`, validators end without `;`). These tests
 // guard against regressions where a parser change breaks one project's style
 // while leaving the other working.
 
@@ -169,8 +169,8 @@ func assertArgNames(t *testing.T, fn ConvexFunction, want ...string) {
 	}
 }
 
-// TestPipeline_CamcoStyle exercises the full parser pipeline against a
-// fixture that mimics camcoapp's conventions:
+// TestPipeline_GroupedStyle exercises the full parser pipeline against a
+// fixture that mimics the grouped conventions:
 //   - Validators in model/X/validators.ts using `v.object({...});` (trailing ;)
 //   - Convex functions in flat top-level files using `args: ImportedValidator`
 //   - `fileStructure: "grouped"` data-layer output
@@ -178,10 +178,10 @@ func assertArgNames(t *testing.T, fn ConvexFunction, want ...string) {
 // This is the regression case that motivated the parser fix — before the fix,
 // the trailing semicolon caused validators to be silently dropped from the
 // cache, and queries that referenced them parsed with empty fn.Args.
-func TestPipeline_CamcoStyle(t *testing.T) {
+func TestPipeline_GroupedStyle(t *testing.T) {
 	tmpDir := t.TempDir()
 	fix := fixture{
-		name:          "camconow",
+		name:          "grouped-app",
 		convexPath:    "packages/convex/convex",
 		dataLayerPath: "packages/data-layer/src",
 		fileStructure: "grouped",
@@ -248,7 +248,7 @@ export const getActiveExclusions = query({
 	}
 	for _, name := range wantValidators {
 		if _, ok := parser.validatorCache[name]; !ok {
-			t.Errorf("validator %q missing from cache (camco-style with trailing semicolon)", name)
+			t.Errorf("validator %q missing from cache (grouped style with trailing semicolon)", name)
 		}
 	}
 
@@ -301,8 +301,8 @@ export const getActiveExclusions = query({
 	}
 }
 
-// TestPipeline_UpcMeStyle exercises the same pipeline against a fixture that
-// mimics upc-me's conventions:
+// TestPipeline_SplitStyle exercises the same pipeline against a fixture that
+// mimics the split conventions:
 //   - Validators written without trailing semicolons
 //   - `fileStructure: "split"` data-layer output
 //
@@ -310,10 +310,10 @@ export const getActiveExclusions = query({
 // work after — the fix loosens the trailing-semicolon anchor, but if anything
 // in the refactor accidentally tightens the no-semicolon path, this test
 // catches it.
-func TestPipeline_UpcMeStyle(t *testing.T) {
+func TestPipeline_SplitStyle(t *testing.T) {
 	tmpDir := t.TempDir()
 	fix := fixture{
-		name:          "upcme",
+		name:          "split-app",
 		convexPath:    "packages/backend",
 		dataLayerPath: "packages/data-layer/src",
 		fileStructure: "split",
@@ -364,7 +364,7 @@ export const getInline = query({
 	// Sanity: cache populated for no-semicolon validators.
 	for _, name := range []string{"getIssueValidator", "listIssuesValidator"} {
 		if _, ok := parser.validatorCache[name]; !ok {
-			t.Errorf("validator %q missing from cache (upc-me-style without trailing semicolon)", name)
+			t.Errorf("validator %q missing from cache (split style without trailing semicolon)", name)
 		}
 	}
 

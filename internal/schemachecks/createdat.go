@@ -56,9 +56,9 @@ const hooksAllowMarker = "hooks-allow: redundant-createdat"
 // IsSchemaFile reports whether path looks like a Convex schema file.
 // Supports the multiple layouts seen in practice:
 //
-//   - `.../convex/schema/<name>.ts`        (dashtag convention)
-//   - `.../backend/schema/<name>.ts`       (upc-me / mhi convention)
-//   - `.../schemas/<domain>/<name>.ts`     (camcoapp convention — plural)
+//   - `.../convex/schema/<name>.ts`        (schema folder under convex/)
+//   - `.../backend/schema/<name>.ts`       (schema folder under backend/)
+//   - `.../schemas/<domain>/<name>.ts`     (plural, grouped by domain)
 //   - basename `schema.ts` / `schema.tsx`  (single-file schema)
 //   - basename `*.schema.ts` / `*.schema.tsx`  (per-entity schema module)
 //

@@ -9,7 +9,7 @@ import (
 
 // Config represents the .convex-gen.json configuration
 type Config struct {
-	Org        string           `json:"org"`        // e.g., "@dashtag"
+	Org        string           `json:"org"`        // e.g., "@acme"
 	Convex     ConvexConfig     `json:"convex"`     // Convex backend configuration
 	DataLayer  DataLayerConfig  `json:"dataLayer"`  // Data layer output configuration
 	Imports    ImportsConfig    `json:"imports"`    // Import path configuration
@@ -93,8 +93,8 @@ type DataLayerConfig struct {
 // ImportsConfig configures how generated code imports dependencies
 type ImportsConfig struct {
 	Style     string `json:"style"`     // "package" (recommended) or "relative"
-	API       string `json:"api"`       // e.g., "@dashtag/backend/api" or relative path
-	DataModel string `json:"dataModel"` // e.g., "@dashtag/backend/dataModel" or relative path
+	API       string `json:"api"`       // e.g., "@acme/backend/api" or relative path
+	DataModel string `json:"dataModel"` // e.g., "@acme/backend/dataModel" or relative path
 }
 
 // GeneratorsConfig controls which generators run
@@ -283,7 +283,7 @@ func applyConfigDefaults(config *Config) {
 // validateConfig checks config for errors
 func validateConfig(config *Config) error {
 	if config.Org == "" {
-		return fmt.Errorf("org is required (e.g., \"@dashtag\")")
+		return fmt.Errorf("org is required (e.g., \"@acme\")")
 	}
 
 	if _, err := os.Stat(config.Convex.Path); os.IsNotExist(err) {

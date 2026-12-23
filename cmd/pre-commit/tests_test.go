@@ -47,14 +47,14 @@ Time:        2.611 s`,
 		},
 		{
 			name: "vitest with prefix",
-			output: `@dashtag/backend test:  Test Files  5 failed | 100 passed (105)
-@dashtag/backend test:       Tests  23 failed | 500 passed (523)`,
+			output: `@acme/backend test:  Test Files  5 failed | 100 passed (105)
+@acme/backend test:       Tests  23 failed | 500 passed (523)`,
 			want: 23,
 		},
 		{
 			name: "jest with prefix",
-			output: `@dashtag/chat-mobile test: Test Suites: 3 failed, 98 passed, 101 total
-@dashtag/chat-mobile test: Tests:       7 failed, 965 passed, 969 total`,
+			output: `@acme/chat-mobile test: Test Suites: 3 failed, 98 passed, 101 total
+@acme/chat-mobile test: Tests:       7 failed, 965 passed, 969 total`,
 			want: 7,
 		},
 		{

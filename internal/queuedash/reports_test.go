@@ -12,7 +12,7 @@ import (
 	"testing"
 )
 
-const reportRunID = "camcoapp-09f93747/gate-fix@1796077584000"
+const reportRunID = "acme-app-09f93747/gate-fix@1796077584000"
 
 // writeReportTree lays out a report folder the way pre-commit writes one,
 // plus a copied e2e screenshot.
@@ -250,8 +250,8 @@ func TestReportDirOf(t *testing.T) {
 		worktree *string
 		want     string
 	}{
-		{"relative under worktree", str("analysis-reports/feat-x_20261130_153931"), str("/w/camcoapp"), "/w/camcoapp/analysis-reports/feat-x_20261130_153931"},
-		{"absolute", str("/r/feat-x_20261130_153931/"), str("/w/camcoapp"), "/r/feat-x_20261130_153931"},
+		{"relative under worktree", str("analysis-reports/feat-x_20261130_153931"), str("/w/acme-app"), "/w/acme-app/analysis-reports/feat-x_20261130_153931"},
+		{"absolute", str("/r/feat-x_20261130_153931/"), str("/w/acme-app"), "/r/feat-x_20261130_153931"},
 		{"no worktree", str("analysis-reports/x"), nil, "<nil>"},
 		{"no report", nil, str("/w"), "<nil>"},
 	}
@@ -264,12 +264,12 @@ func TestReportDirOf(t *testing.T) {
 }
 
 func TestParseLogReportPath(t *testing.T) {
-	log := ParseLog("[run-commit] queued at 1796077584 pid 1 on feat/x in /w/camcoapp\n" +
+	log := ParseLog("[run-commit] queued at 1796077584 pid 1 on feat/x in /w/acme-app\n" +
 		"📁 Reports will be written to: analysis-reports/feat-x_20261130_153931\n")
 	assertStr(t, "ReportPath", log.ReportPath, "analysis-reports/feat-x_20261130_153931")
 	assertStr(t, "ReportSlug", log.ReportSlug, "feat-x")
-	run := BuildRun(RunInput{Name: "x", Text: "[run-commit] queued at 1796077584 pid 1 on feat/x in /w/camcoapp\n" +
+	run := BuildRun(RunInput{Name: "x", Text: "[run-commit] queued at 1796077584 pid 1 on feat/x in /w/acme-app\n" +
 		"📁 Reports will be written to: analysis-reports/feat-x_20261130_153931\n", LogMtimeMs: 1796077590000, NowMs: 1796077590000,
 		IsRunnerAlive: func(int) bool { return true }})
-	assertStr(t, "Run.ReportDir", run.ReportDir, "/w/camcoapp/analysis-reports/feat-x_20261130_153931")
+	assertStr(t, "Run.ReportDir", run.ReportDir, "/w/acme-app/analysis-reports/feat-x_20261130_153931")
 }

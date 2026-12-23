@@ -30,7 +30,7 @@ func TestBuildValidatorCache_TrailingSemicolon(t *testing.T) {
 		t.Fatalf("mkdir: %v", err)
 	}
 
-	// Real camcoapp-style validator file content with trailing semicolons.
+	// Real validator file content with trailing semicolons.
 	content := `import { v } from 'convex/values';
 
 export const getExclusionValidator = v.object({
@@ -80,7 +80,7 @@ export const getExclusionsByUserValidator = v.object({
 }
 
 // TestBuildValidatorCache_NoSemicolon ensures the fix doesn't regress projects
-// that write validators without trailing semicolons (e.g., upc-me style).
+// that write validators without trailing semicolons (the split style).
 func TestBuildValidatorCache_NoSemicolon(t *testing.T) {
 	tmpDir := t.TempDir()
 	modelDir := filepath.Join(tmpDir, "model", "issues")
@@ -190,7 +190,7 @@ const events = defineTable({
 }
 
 // TestExtractAllTableFields_ValidatorFieldsIndirection is a regression test for the
-// dashtag bug where switching to the schema-derived returns-validator pattern broke
+// bug in a consuming repo where switching to the schema-derived returns-validator pattern broke
 // data-layer codegen.
 //
 // Symptom before the fix: with
@@ -254,7 +254,7 @@ const users = defineTable(usersValidator).index("by_username", ["username"]);
 
 // TestExtractAllTableFields_MultipleTables_MixedShapes ensures the parser handles a
 // file that defines several tables in different shapes side-by-side, which is the
-// real layout of dashtag's schema files.
+// real layout of a consuming repo's schema files.
 func TestExtractAllTableFields_MultipleTables_MixedShapes(t *testing.T) {
 	text := `
 export const eventsValidator = v.object({

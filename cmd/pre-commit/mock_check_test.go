@@ -54,7 +54,7 @@ func TestMockChecker_isAllowedFile(t *testing.T) {
 
 func TestMockChecker_findViolations(t *testing.T) {
 	checker := NewMockChecker()
-	forbiddenMocks := []string{"expo-router", "@/lib/sentry", "@dashtag/mobile-ui"}
+	forbiddenMocks := []string{"expo-router", "@/lib/sentry", "@acme/mobile-ui"}
 
 	tests := []struct {
 		name           string
@@ -92,7 +92,7 @@ describe('Component', () => {
 			name: "multiple violations",
 			content: `jest.mock('expo-router', () => ({}));
 jest.mock('@/lib/sentry', () => ({}));
-jest.mock('@dashtag/mobile-ui', () => ({}));`,
+jest.mock('@acme/mobile-ui', () => ({}));`,
 			expectedCount: 3,
 		},
 		{

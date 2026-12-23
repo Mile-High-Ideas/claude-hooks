@@ -261,7 +261,7 @@ func TestComputeBottlenecks(t *testing.T) {
 	runs := []Run{
 		statRun("fast", func(r *Run) {
 			r.FinishedAt, r.RunMs, r.SlotWaitMs, r.TotalMs = qdI64(3), qdI64(100), qdI64(10), qdI64(110)
-			r.Repo = "upc-me"
+			r.Repo = "other-app"
 		}, []statStep{{name: "Lint", duration: qdI64(100)}}),
 		statRun("slow", func(r *Run) {
 			r.FinishedAt, r.RunMs, r.SlotWaitMs, r.TotalMs = qdI64(2), qdI64(900), qdI64(30), qdI64(930)
@@ -292,7 +292,7 @@ func TestComputeBottlenecks(t *testing.T) {
 	}
 	want := []slowRow{
 		{"slow", "", NamedDuration{Name: "Tests web", DurationMs: 700}},
-		{"fast", "upc-me", NamedDuration{Name: "Lint", DurationMs: 100}},
+		{"fast", "other-app", NamedDuration{Name: "Lint", DurationMs: 100}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("slowest = %v, want %v", got, want)

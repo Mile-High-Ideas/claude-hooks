@@ -22,7 +22,7 @@ func TestTerraformGeneratorWritesFiles(t *testing.T) {
 		t.Fatalf("write overlay: %v", err)
 	}
 
-	cfg := &Config{Org: "@dashtag"}
+	cfg := &Config{Org: "@acme"}
 	cfg.Convex.Path = filepath.Join(dir, "convex")
 	cfg.Terraform.ConfigPath = cfgPath
 	cfg.OpenAPI.OutputDir = filepath.Join(dir, "convex", "api")
@@ -99,7 +99,7 @@ func TestTerraformGeneratorUnknownTable(t *testing.T) {
 		t.Fatalf("write overlay: %v", err)
 	}
 
-	cfg := &Config{Org: "@dashtag"}
+	cfg := &Config{Org: "@acme"}
 	cfg.Convex.Path = filepath.Join(dir, "convex")
 	cfg.Terraform.ConfigPath = cfgPath
 	cfg.OpenAPI.OutputDir = filepath.Join(dir, "convex", "api")

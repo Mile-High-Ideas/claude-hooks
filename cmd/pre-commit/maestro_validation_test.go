@@ -325,7 +325,7 @@ func TestLoadMaestroFlowRefs(t *testing.T) {
 }
 
 // TestRunMaestroValidationEndToEnd sets up a minimal repo structure that
-// simulates the real dashtag layout (flows + source with drift) and exercises
+// simulates a real app layout (flows + source with drift) and exercises
 // the full runMaestroValidation pipeline.
 func TestRunMaestroValidationEndToEnd(t *testing.T) {
 	tmp := t.TempDir()

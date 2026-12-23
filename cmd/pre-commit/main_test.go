@@ -145,7 +145,7 @@ func TestFilterFilesForSRP(t *testing.T) {
 			expected: nil,
 		},
 		{
-			name: "real-world dashtag config",
+			name: "real-world config",
 			files: []string{
 				"apps/portal/src/components/Button.tsx",
 				"apps/mobile/src/screens/Home.tsx",

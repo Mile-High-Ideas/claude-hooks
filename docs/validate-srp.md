@@ -121,7 +121,7 @@ export CLAUDE_HOOKS_AST_VALIDATION=true
 - `_layout.tsx` files (infrastructure components)
 - Allowed imports: `Preloaded`, `usePreloadedQuery`
 
-**Fix**: Use data-layer hooks instead: `import { useUser } from '@dashtag/data-layer/generated-hooks'`
+**Fix**: Use data-layer hooks instead: `import { useUser } from '@acme/data-layer/generated-hooks'`
 
 ### 2. State in Screens (Error)
 
@@ -197,7 +197,7 @@ import type { UserProps } from "../types/User";
 
 ```typescript
 // File: components/UserCard.tsx
-import { useUser } from "@dashtag/data-layer/generated-hooks"; // Data
+import { useUser } from "@acme/data-layer/generated-hooks"; // Data
 import { Button } from "@/components/ui/button"; // UI
 import { useState } from "react"; // State
 
@@ -241,7 +241,7 @@ Checking 5 TypeScript file(s) for SRP compliance...
 
   src/components/UserForm.tsx:
     🚨 ARCHITECTURAL VIOLATION: Direct Convex imports forbidden outside data-layer
-    FIX: Use data-layer hooks instead (import from @dashtag/data-layer/generated-hooks)
+    FIX: Use data-layer hooks instead (import from @acme/data-layer/generated-hooks)
 
   src/types.tsx:
     Type exports found outside types/ folder: UserType
@@ -262,7 +262,7 @@ When validation fails in hook mode:
 ============================================================
 
   ✗ 🚨 ARCHITECTURAL VIOLATION: Direct Convex imports forbidden outside data-layer
-    FIX: Use data-layer hooks instead (import from @dashtag/data-layer/generated-hooks)
+    FIX: Use data-layer hooks instead (import from @acme/data-layer/generated-hooks)
 
 ============================================================
 HOW TO FIX:

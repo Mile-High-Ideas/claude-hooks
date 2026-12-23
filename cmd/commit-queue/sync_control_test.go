@@ -71,7 +71,7 @@ func waitUntil(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// A remote run of a repo shaped like upc-me (one web app, no e2e suites, a
+// A remote run of a small repo (one web app, no e2e suites, a
 // worker such as m1-ci): the worker library gives the slot a control file,
 // sync-control copies the Mac's to it, and a check on the worker sees a
 // skip of "Tests web" asked after the run started.

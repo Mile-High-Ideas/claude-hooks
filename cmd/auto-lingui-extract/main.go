@@ -17,7 +17,7 @@
 //	    {
 //	      "include": ["apps/mobile/src/", "apps/mobile/components/", "apps/mobile/app/"],
 //	      "exclude": ["apps/mobile/src/locales/"],
-//	      "command": ["bun", "--filter", "@dashtag/mobile", "lingui:extract"]
+//	      "command": ["bun", "--filter", "@acme/mobile", "lingui:extract"]
 //	    }
 //	  ]
 //	}

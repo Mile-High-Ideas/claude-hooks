@@ -80,7 +80,7 @@ func TestProbeScriptCountsOnlyLiveLocks(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "slot-1.lock.takeover"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "slot-1", "camcoapp"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "slot-1", "acme-app"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	got := Probe(context.Background(), []Worker{worker("here", "linux", 4)}, 5*time.Second, localShell(home))

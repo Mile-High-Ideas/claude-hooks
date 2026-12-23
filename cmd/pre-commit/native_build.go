@@ -115,7 +115,7 @@ func checkNativeBuild(stagedFiles []string, config NativeBuildConfig) error {
 }
 
 // appNameFromNative derives a report-folder name from a native app, preferring
-// the last path segment (e.g. "dashtag-maps-ios") for a stable, filesystem-safe
+// the last path segment (e.g. "acme-maps-ios") for a stable, filesystem-safe
 // label.
 func appNameFromNative(app NativeBuildApp) string {
 	if app.Path != "" {
