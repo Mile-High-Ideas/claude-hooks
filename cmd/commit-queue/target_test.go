@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -196,6 +197,44 @@ func TestRunFlags(t *testing.T) {
 		var errOut bytes.Buffer
 		if code := runCommand(tc.args, 0, &errOut); code != 2 || !strings.Contains(errOut.String(), tc.want) {
 			t.Errorf("%s: exit %d, %q; want 2 and %q", tc.name, code, errOut.String(), tc.want)
+		}
+	}
+}
+
+func TestAChangedPinIsLoggedWithItsSourceAndTime(t *testing.T) {
+	at := time.Date(2026, 12, 23, 13, 2, 38, 0, time.Local)
+	for _, tt := range []struct {
+		name string
+		pin  commitqueue.Pin
+		want string
+	}{
+		{"from the dashboard", commitqueue.Pin{Target: commitqueue.TargetLocal, By: "the dashboard", At: at}, "(this machine), changed from the dashboard at 13:02:38\n"},
+		{"back to automatic", commitqueue.Pin{By: "the command line", At: at}, "whichever target is free (auto), changed from the command line at 13:02:38\n"},
+		{"by an older commit-queue", commitqueue.Pin{Target: "gone-ci"}, "x will run on gone-ci\n"},
+		{"unreadable", commitqueue.Pin{Err: errors.New("too many open files")}, "so it waits until that works: too many open files\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var log bytes.Buffer
+			sayPin(&log, "x", tt.pin)
+			if !strings.HasSuffix(log.String(), tt.want) {
+				t.Errorf("logged %q, want it to end with %q", log.String(), tt.want)
+			}
+		})
+	}
+}
+
+func TestRequestSource(t *testing.T) {
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"dashboard", "--port", "4180"}, "the dashboard"},
+		{[]string{"--slots=2", "dashboard"}, "the dashboard"},
+		{[]string{"target", "dashboard", "local"}, "the command line"},
+		{nil, "the command line"},
+	} {
+		if got := requestSource(tt.args); got != tt.want {
+			t.Errorf("requestSource(%q) = %q, want %q", tt.args, got, tt.want)
 		}
 	}
 }

@@ -25,6 +25,10 @@ type RunControl struct {
 	// Target is where the run's checks should run: TargetLocal or a
 	// remote worker's name. Empty leaves the choice to the hook.
 	Target string `json:"target,omitempty"`
+	// TargetBy and TargetAt say from where Target was last changed
+	// (Options.Source), and when (Unix milliseconds).
+	TargetBy string `json:"targetBy,omitempty"`
+	TargetAt int64  `json:"targetAt,omitempty"`
 	// PausedAt, when above zero, is when someone paused the run (Unix
 	// milliseconds). Its pre-commit check freezes the processes of its
 	// running steps and starts no new step until the run is resumed.

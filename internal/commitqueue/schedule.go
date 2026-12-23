@@ -164,14 +164,15 @@ func (q *Queue) scheduleGrant(slot *Slot, t Ticket, waiting []Ticket, held []Slo
 }
 
 // targetOf is the target a waiter was pinned to, from its control file: ""
-// for automatic. A waiter that is not Scheduled is pinned to this machine.
+// for automatic, unreadablePin when it cannot be read. A waiter that is not
+// Scheduled is pinned to this machine.
 func (q *Queue) targetOf(t Ticket) string {
 	if !t.Scheduled {
 		return TargetLocal
 	}
-	ctl, err := q.ReadControl(RunRef{Name: t.Name, Repo: t.Repo})
+	ctl, err := q.readPin(t)
 	if err != nil {
-		return ""
+		return unreadablePin
 	}
 	return ctl.Target
 }

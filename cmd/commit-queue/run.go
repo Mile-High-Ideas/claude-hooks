@@ -210,6 +210,7 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 		OnResume: func() {
 			say(log, "[run-commit] resumed at %s: no longer on hold\n", time.Now().Format("15:04:05"))
 		},
+		OnPin: func(p commitqueue.Pin) { sayPin(log, ref.Name, p) },
 	}
 	slot, err := q.Acquire(ctx, caller,
 		func(position int) {
