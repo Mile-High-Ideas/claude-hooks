@@ -2,8 +2,10 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -290,6 +292,49 @@ func TestParseOxlintErrors(t *testing.T) {
 			},
 		},
 		{
+			// What --format=default prints, summary and code frames included.
+			name: "a whole graphical report",
+			output: `
+  ! eslint(no-unused-labels): 'foo:' is defined but never used.
+   ,-[src/a.ts:2:1]
+ 1 | debugger;
+ 2 | foo: while (true) { break; }
+   : ^^^
+   ` + "`----" + `
+  help: Replace this with ` + "`while (true) { break; }`" + `.
+
+  x eslint(no-debugger): ` + "`debugger`" + ` statement is not allowed
+   ,-[src/a.ts:1:1]
+ 1 | debugger;
+   : ^^^^^^^^^
+   ` + "`----" + `
+  help: Remove the debugger statement
+
+Found 1 warning and 1 error.
+Finished in 36ms on 1 file with 155 rules using 16 threads.
+`,
+			expected: []lintError{
+				{
+					filePath: "src/a.ts",
+					line:     "2",
+					column:   "1",
+					severity: "warning",
+					message:  "'foo:' is defined but never used.",
+					rule:     "eslint/no-unused-labels",
+					fullText: "   ,-[src/a.ts:2:1]",
+				},
+				{
+					filePath: "src/a.ts",
+					line:     "1",
+					column:   "1",
+					severity: "error",
+					message:  "`debugger` statement is not allowed",
+					rule:     "eslint/no-debugger",
+					fullText: "   ,-[src/a.ts:1:1]",
+				},
+			},
+		},
+		{
 			name: "both formats in one run",
 			output: "src/a.ts:1:2: error react(purity): Impure call\n" +
 				"  ! react(refs): Cannot access refs during render\n" +
@@ -334,6 +379,44 @@ func TestParseOxlintErrors(t *testing.T) {
 
 // A linter run whose output the parser cannot read must fail the gate rather
 // than pass as a clean lint — that silent-zero is what let real errors through.
+// Left to choose, oxlint prints GitHub annotations under GitHub Actions, which
+// parseOxlintErrors cannot read, so a run with only warnings failed there.
+func TestRunOxlintNamesItsFormat(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake oxlint is a POSIX shell script")
+	}
+	t.Setenv("GITHUB_ACTIONS", "true")
+	app := t.TempDir()
+	bin := filepath.Join(app, "node_modules", ".bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := `#!/bin/sh
+echo "args: $*"
+case "$*" in
+  *--format=default*) printf '  ! eslint(no-debugger): Unexpected\n   ,-[a.ts:1:2]\n' ;;
+  *) echo '::warning file=a.ts,line=1,col=2,title=eslint(no-debugger)::a.ts:1:2: Unexpected' ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "oxlint"), []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, args := range [][]string{{"."}, {"--fix", "a.ts"}} {
+		output, err := runOxlint((*exec.Cmd).Run, app, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(firstNonEmptyLine(output), " "+strings.Join(args, " ")) {
+			t.Errorf("oxlint got %q, want it to end with %v", firstNonEmptyLine(output), args)
+		}
+		findings := parseOxlintErrors(output)
+		if len(findings) != 1 || findings[0].severity != "warning" || findings[0].rule != "eslint/no-debugger" {
+			t.Errorf("with %v: findings = %+v, want the one warning", args, findings)
+		}
+	}
+}
+
 func TestUnparsedLintOutput(t *testing.T) {
 	const finding = "a.ts:1:1: error eslint(no-debugger): Unexpected debugger statement"
 
