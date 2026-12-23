@@ -1,0 +1,3 @@
+kind: Added
+body: The dashboard has a button that skips a group of e2e suites at once, such as "Skip mobile e2e tests", for suites with the same `group` in `e2eConfig.suites`
+time: 2026-12-23T10:48:49.688675-07:00

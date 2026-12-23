@@ -1,0 +1,3 @@
+kind: Fixed
+body: Skip e2e stays on the dashboard after one suite of a running commit was skipped
+time: 2026-12-23T10:48:49.695067-07:00

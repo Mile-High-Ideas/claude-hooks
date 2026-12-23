@@ -3,15 +3,29 @@ package queuedash
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 )
 
-// skipRequest names a queued run and the step it should skip, or with Undo
-// the step to take back off its skip list.
+// skipRequest names a queued run and the step or steps it should skip, or with
+// Undo the ones to take back off its skip list.
 type skipRequest struct {
 	RepoKey string `json:"repoKey"`
 	Name    string `json:"name"`
-	Step    string `json:"step"`
-	Undo    bool   `json:"undo,omitempty"`
+	Step    string `json:"step,omitempty"`
+	// Steps are several at once, such as every suite of a group.
+	Steps []string `json:"steps,omitempty"`
+	Undo  bool     `json:"undo,omitempty"`
+}
+
+// steps is what the request is about, or nil when it does not say.
+func (r skipRequest) steps() []string {
+	if r.Step != "" {
+		return append([]string{r.Step}, r.Steps...)
+	}
+	if slices.Contains(r.Steps, "") {
+		return nil
+	}
+	return r.Steps
 }
 
 // handleSkipStep answers POST /api/runs/skip with 204 once the run's control
@@ -27,8 +41,8 @@ func (d *Dashboard) handleSkipStep(w http.ResponseWriter, r *http.Request) {
 	var req skipRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRemoveBody))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&req); err != nil || req.Name == "" || req.RepoKey == "" || req.Step == "" {
-		http.Error(w, "body must be {\"repoKey\", \"name\", \"step\"[, \"undo\"]}", http.StatusBadRequest)
+	if err := dec.Decode(&req); err != nil || req.Name == "" || req.RepoKey == "" || len(req.steps()) == 0 {
+		http.Error(w, "body must be {\"repoKey\", \"name\", \"step\" or \"steps\"[, \"undo\"]}", http.StatusBadRequest)
 		return
 	}
 	err := d.act(func() error {
@@ -37,9 +51,9 @@ func (d *Dashboard) handleSkipStep(w http.ResponseWriter, r *http.Request) {
 			return err
 		}
 		if req.Undo {
-			return d.collector.queue.Unskip(ref, req.Step)
+			return d.collector.queue.Unskip(ref, req.steps()...)
 		}
-		return d.collector.queue.Skip(ref, req.Step)
+		return d.collector.queue.Skip(ref, req.steps()...)
 	})
 	if err != nil {
 		http.Error(w, err.Error(), stopErrorStatus(err))

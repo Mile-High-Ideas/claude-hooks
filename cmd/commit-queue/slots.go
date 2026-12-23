@@ -76,6 +76,7 @@ func printStatus(asJSON bool, out io.Writer) int {
 		return 1
 	}
 	report := buildStatusReport(q.Dir(), snap, whereReader(q))
+	report.addE2ESkips(q, time.Now())
 	if !asJSON {
 		writeStatusText(out, report, time.Now())
 		return 0

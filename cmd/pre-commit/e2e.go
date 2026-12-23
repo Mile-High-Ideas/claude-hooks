@@ -103,6 +103,9 @@ type E2ESuite struct {
 	// Label is what is shown for the suite instead of its name, such as "iOS"
 	// for the suite "mobile". It changes nothing but what people read.
 	Label string `json:"label,omitempty"`
+	// Group puts the suite in a group with others, such as "mobile" for an iOS
+	// and an Android one. The commit queue dashboard skips a group in one click.
+	Group string `json:"group,omitempty"`
 	// Paths are repo-relative directories or files; a staged file under one of
 	// the directories, or equal to one of the files (a root package.json or
 	// lockfile, say), runs the suite. Every suite runs under --all-files.

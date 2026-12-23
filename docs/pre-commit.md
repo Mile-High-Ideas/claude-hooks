@@ -1000,6 +1000,9 @@ in `e2eConfig`:
   `mobile`). The name stays its identity: passes, GitHub statuses, `startAfter`,
   skips, report folders and past timings go by it, so a label can be added or
   changed at any time.
+- **Group.** `"group": "mobile"` puts suites together, such as an iOS and an
+  Android one. The commit queue dashboard skips a group in one click, and calls it
+  by its name when all of it is skipped. It changes nothing about how suites run.
 - **OS.** A suite with `os` runs only on those `runtime.GOOS` values and is
   skipped silently elsewhere, so a simulator suite can share a config with
   Linux CI.

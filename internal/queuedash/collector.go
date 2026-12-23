@@ -30,6 +30,8 @@ type Collector struct {
 	finished map[string]cachedRun
 	// staged caches what each running run is committing, by run ID.
 	staged map[string]stagedFiles
+	// defaults caches what each repository's default branch calls its suites.
+	defaults map[string]cachedSuites
 	// stored remembers which finished runs this process already wrote.
 	stored map[string]bool
 }
@@ -61,6 +63,7 @@ func NewCollector(q *commitqueue.Queue, history *History, alive func(pid int) bo
 		alive:    alive,
 		finished: map[string]cachedRun{},
 		staged:   map[string]stagedFiles{},
+		defaults: map[string]cachedSuites{},
 		stored:   map[string]bool{},
 	}
 }
@@ -174,6 +177,7 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 		return Run{}, false
 	}
 	if exit != nil {
+		c.nameSuites(&run, now)
 		c.finished[logPath] = cachedRun{key: key, run: run}
 		return run, true
 	}
@@ -185,11 +189,46 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 	}
 	if run.Worktree != nil {
 		run.HasE2E = HasE2E(*run.Worktree)
-		if run.State == StateRunning {
+		if run.State == StateRunning || run.State == StateWaiting {
 			run.Plan = ReadStepPlan(*run.Worktree, c.stagedFor(run.ID, *run.Worktree), run.Where.IsRemote())
 		}
 	}
+	c.nameSuites(&run, now)
 	return run, true
+}
+
+// E2ESkipOf says which e2e suites of the unfinished run name are skipped or
+// asked to be, or nil. held is whether it holds a slot.
+func (c *Collector) E2ESkipOf(repoKey, name string, held bool, now time.Time) *E2ESkip {
+	run, ok := c.readRun(filepath.Join(c.queue.Dir(), "runs", repoKey), repoKey, name, now,
+		map[string]bool{repoKey + "/" + name: held})
+	if !ok || run.State == StateFinished {
+		return nil
+	}
+	return run.skipOf()
+}
+
+// nameSuites finds the e2e suites that apply to run and what to call them. A
+// step whose log has no label for it gets the one found.
+func (c *Collector) nameSuites(run *Run, now time.Time) {
+	if run.Worktree == nil {
+		return
+	}
+	run.E2ESuites = e2eSuitesOf(*run, c.suiteInfoFor(run.RepoKey, *run.Worktree, now))
+	for _, suite := range run.E2ESuites {
+		label := e2ePrefix + suite.Name
+		if label == suite.Step {
+			continue
+		}
+		if run.Plan != nil {
+			run.Plan.labels[suite.Step] = label
+		}
+		for i := range run.Steps {
+			if run.Steps[i].Name == suite.Step && run.Steps[i].Label == "" {
+				run.Steps[i].Label = label
+			}
+		}
+	}
 }
 
 // stagedFor is what run id is committing, read once per run: the index matches

@@ -1,7 +1,9 @@
 package queuedash
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -73,6 +75,7 @@ func BuildRun(in RunInput) Run {
 		SkippedOnRequest: parsed.SkippedOnRequest,
 		ChecksSkipped:    parsed.ChecksSkipped,
 		slotHolders:      parsed.SlotHolders,
+		suitesInLog:      slices.Sorted(maps.Keys(parsed.Reasons)),
 		ruledOut:         parsed.RuledOut,
 		Steps:            steps,
 		Where:            in.Where,
