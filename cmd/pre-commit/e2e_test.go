@@ -190,7 +190,7 @@ func TestRunE2ESuiteSetsTheSlot(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			output, err := runE2ESuite(io.Discard, suite, E2EConfig{LockFile: lockFile, Slots: tt.slots}, e2eRun{deadline: time.Now().Add(time.Second)})
+			output, err := runE2ESuite(io.Discard, suite, E2EConfig{LockFile: lockFile, Slots: tt.slots, LockWaitSeconds: 1}, e2eRun{})
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

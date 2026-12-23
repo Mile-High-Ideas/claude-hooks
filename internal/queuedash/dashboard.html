@@ -1464,6 +1464,13 @@
         return step.reason ? `<span class="reason">${esc(step.reason)}</span>` : '';
       }
 
+      // A suite that is ready but has no e2e slot yet, and who has them.
+      function slotWaitNote(step) {
+        return step.slotHolders
+          ? `<span class="reason">waiting for an e2e slot, held by ${esc(step.slotHolders)}</span>`
+          : '';
+      }
+
       function stepGrid(run) {
         const ordered = [...run.steps].sort(
           (a, b) =>
@@ -1481,7 +1488,7 @@
         );
         const pending = run.pending.map(
           (p) => `<div class="step pending">
-      <i class="dot pending"></i><span class="label cut" title="${esc(reasonText(p))}">${esc(shownName(p))}${reasonNote(p)}</span>
+      <i class="dot pending"></i><span class="label cut" title="${esc(reasonText(p))}">${esc(shownName(p))}${slotWaitNote(p)}${reasonNote(p)}</span>
       ${stepWhereMark(run, p.where)}
       ${skipControl(run, p)}
       <span class="time">${p.typicalMs === null ? '' : '~' + dur(p.typicalMs)}</span></div>`,

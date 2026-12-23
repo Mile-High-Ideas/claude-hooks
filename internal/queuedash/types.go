@@ -101,10 +101,13 @@ type ParsedLog struct {
 	Reasons map[string]string
 	// Labels is what to show for each suite that has a label, by step name.
 	// The log's lines use the label; every step here goes by its name.
-	Labels   map[string]string
-	Steps    []ParsedStep
-	Commit   *CommitLine
-	LastLine *string
+	Labels map[string]string
+	// SlotHolders is who held the e2e slots when a suite last said that it
+	// waits for one, by step name.
+	SlotHolders map[string]string
+	Steps       []ParsedStep
+	Commit      *CommitLine
+	LastLine    *string
 }
 
 // RunStep is one step of a run with absolute times.
@@ -183,8 +186,10 @@ type Run struct {
 	HasE2E bool `json:"hasE2E,omitempty"`
 	// Plan is what a running run's own config says it will do; nil when
 	// that cannot be read.
-	Plan  *StepPlan `json:"-"`
-	Steps []RunStep `json:"steps"`
+	Plan *StepPlan `json:"-"`
+	// slotHolders is ParsedLog.SlotHolders, for the steps still to come.
+	slotHolders map[string]string
+	Steps       []RunStep `json:"steps"`
 	// Where is where the run's checks ran (Tower or Local), from its
 	// where file. A run that started without one is AssumedLocal; only a
 	// run still waiting for its first slot has nil.
@@ -303,6 +308,9 @@ type PendingStep struct {
 	Where *StepWhere `json:"where,omitempty"`
 	// Reason is why a suite will run, from the run's own config and files.
 	Reason string `json:"reason,omitempty"`
+	// SlotHolders is who holds the e2e slots this suite waits for one of; empty
+	// when it does not wait for one.
+	SlotHolders string `json:"slotHolders,omitempty"`
 }
 
 // RunningView is a running or abandoned run as the page shows it.

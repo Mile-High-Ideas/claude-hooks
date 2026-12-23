@@ -1,0 +1,3 @@
+kind: Changed
+body: E2e suites get a free slot in the order they came, across every repo; before, it went to whichever looked first
+time: 2026-12-22T22:56:47.965095-07:00

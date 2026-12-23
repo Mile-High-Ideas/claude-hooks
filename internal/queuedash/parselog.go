@@ -58,6 +58,7 @@ var (
 	skippingLine      = jsPattern(`^\[run-commit\] skipping on request: (.+)$`)
 	checksSkippedLine = jsPattern(`^(\[run-commit\] all checks|\s*⏩ all remaining checks) skipped on request`)
 	reasonLine        = jsPattern(`^\s*ℹ (.+?) runs for: (.+)$`)
+	slotWaitLine      = jsPattern(`^\s*⏳ (.+?) waits for an e2e slot, held by (.+)$`)
 	labelLine         = jsPattern(`^\s*ℹ (.+?) is labelled: (.+)$`)
 	skippedStepLine   = jsPattern(`^\s*⏩ (.+?) skipped on request`)
 	stepStartLine     = jsPattern(`^\s*▶ (\d{2}:\d{2}:\d{2}) (.+?)\s*$`)
@@ -155,6 +156,10 @@ func applyLine(log *ParsedLog, line string) {
 		log.Reasons[log.stepNamed(m[1])] = m[2]
 		return
 	}
+	if m := slotWaitLine.FindStringSubmatch(line); m != nil {
+		log.waitsForSlot(log.stepNamed(m[1]), m[2])
+		return
+	}
 	if m := labelLine.FindStringSubmatch(line); m != nil {
 		log.label(m[1], m[2])
 		return
@@ -215,6 +220,14 @@ func applyQueued(log *ParsedLog, m []string) {
 	log.Worktree = stringPtr(m[4])
 }
 
+// waitsForSlot records that step waits for an e2e slot that holders have.
+func (log *ParsedLog) waitsForSlot(step, holders string) {
+	if log.SlotHolders == nil {
+		log.SlotHolders = map[string]string{}
+	}
+	log.SlotHolders[step] = holders
+}
+
 // startNewAttempt forgets the attempt a requeue cut short: the run is back
 // in line and will run every step again, so its slot, steps and report
 // belong to the attempt to come.
@@ -224,6 +237,7 @@ func startNewAttempt(log *ParsedLog) {
 	log.SkippedOnRequest = nil
 	log.ChecksSkipped = false
 	log.Reasons = nil
+	log.SlotHolders = nil
 	log.Released = false
 	log.Steps = nil
 	log.ReportSlug = nil

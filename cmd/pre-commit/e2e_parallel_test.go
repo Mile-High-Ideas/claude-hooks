@@ -37,7 +37,7 @@ func TestCheckE2EParallel(t *testing.T) {
 	}{
 		{"parallel suites overlap, each in its own slot", true, 2, 0, nil, []string{"1", "2"}},
 		{"sequential suites never overlap: web waits for mobile, which has not started", false, 2, 0, []string{"web: timed out"}, nil},
-		{"parallel with too few slots waits out the shared budget", true, 1, 1, []string{"past this check's lock wait"}, nil},
+		{"parallel with too few slots waits for one", true, 1, 1, []string{"for an e2e slot, held by "}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

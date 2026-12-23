@@ -36,9 +36,9 @@ type E2EConfig struct {
 	// suite derives its own ports, simulator and so on. 0 (the default)
 	// keeps the single machine-wide lock and sets no E2E_SLOT.
 	Slots int `json:"slots"`
-	// LockWaitSeconds is how long the check waits, in all, for locks or
-	// slots before failing; every suite's wait comes out of the same budget.
-	// Defaults to 1800.
+	// LockWaitSeconds is how long each suite waits for a lock or slot before
+	// it fails. Waiting is not the suite's fault and says nothing about the
+	// commit, so this is only a safety net. Defaults to 6 hours.
 	LockWaitSeconds int `json:"lockWaitSeconds"`
 	// CachePasses skips a suite that already passed, on this machine, with
 	// the same config and the same staged content under its paths. Passes
@@ -49,7 +49,7 @@ type E2EConfig struct {
 	// Parallel starts every affected suite at once instead of one after
 	// another. Each suite still takes its own slot, so it needs Slots of at
 	// least the number of suites to actually overlap; with fewer, the extra
-	// suites wait for a slot out of the shared LockWaitSeconds budget.
+	// suites wait for a slot.
 	// Failures are reported in config order. Default: false.
 	Parallel bool `json:"parallel,omitempty"`
 	// StartAfter holds the e2e check back until these checks (feature names,
@@ -145,7 +145,7 @@ type E2ESuite struct {
 
 const (
 	defaultE2ETimeoutSeconds  = 900
-	defaultE2ELockWaitSeconds = 1800
+	defaultE2ELockWaitSeconds = 6 * 60 * 60
 )
 
 // e2eSuitesToRun returns the suites for this OS whose paths contain a changed
@@ -179,8 +179,6 @@ const e2eCheckName = checknames.EndToEnd
 
 // e2eRun is what every suite in one check shares.
 type e2eRun struct {
-	// deadline ends the check's wait for locks and slots.
-	deadline time.Time
 	// changedFiles is the path of a file listing the staged files, one per
 	// line, or "" under --all-files.
 	changedFiles string
@@ -313,11 +311,10 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 	return l.w.Write(p)
 }
 
-// newE2ERun starts the check's lock deadline and, unless all is set, writes
-// the changed-file list and snapshots the staged tree for the pass record.
-// cleanup removes the list.
+// newE2ERun, unless all is set, writes the changed-file list and snapshots the
+// staged tree for the pass record. cleanup removes the list.
 func newE2ERun(files []string, all bool, config E2EConfig) (e2eRun, func(), error) {
-	run := e2eRun{deadline: time.Now().Add(e2eLockWait(config)), usePasses: config.CachePasses}
+	run := e2eRun{usePasses: config.CachePasses}
 	cleanup := func() {}
 	if !all {
 		path, err := writeChangedFiles(files)
@@ -429,7 +426,7 @@ const E2EBuildDoneEnv = "E2E_BUILD_DONE"
 // wait so the suite's time on the dashboard is its run, not its queue.
 func runE2ESuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) (string, error) {
 	paths := e2eLockPaths(config)
-	lock, index, err := waitForE2ELockUnlessSkipped(w, paths, run.deadline, e2eStepName(suite))
+	lock, index, err := waitForE2ELockUnlessSkipped(w, paths, time.Now().Add(e2eLockWait(config)), e2eStepName(suite))
 	if errors.Is(err, errStepSkipped) {
 		// Asked while waiting for the lock: print it as skipped, as
 		// beginStep does for a skip that came before the start.
@@ -530,44 +527,6 @@ func runWithTimeout(step, dir string, env map[string]string, limit suiteLimit, n
 		text := stripANSI(output.String())
 		timeout.progress = testProgress(text)
 		return text, timeout
-	}
-}
-
-// waitForE2ELock takes the first free lock of paths, retrying until deadline,
-// and returns it with its index. Closing the returned file releases it;
-// the files are never removed, so a waiting process always locks the same
-// files.
-func waitForE2ELock(w io.Writer, paths []string, deadline time.Time) (*os.File, int, error) {
-	return waitForE2ELockUnlessSkipped(w, paths, deadline, "")
-}
-
-// waitForE2ELockUnlessSkipped is waitForE2ELock that gives up with
-// errStepSkipped as soon as step is asked to be skipped, so a suite still
-// queued behind another e2e run does not hold the commit until it gets
-// the lock only to be skipped.
-func waitForE2ELockUnlessSkipped(w io.Writer, paths []string, deadline time.Time, step string) (*os.File, int, error) {
-	if err := os.MkdirAll(filepath.Dir(paths[0]), 0o755); err != nil {
-		return nil, 0, fmt.Errorf("create e2e lock dir: %w", err)
-	}
-	pausedAtStart := steps.pausedTime()
-	announced := false
-	for {
-		for index, path := range paths {
-			if lock, err := tryLockFile(path); err == nil {
-				return lock, index, nil
-			}
-		}
-		if step != "" && steps.skipRequested(step) {
-			return nil, 0, errStepSkipped
-		}
-		if time.Now().After(deadline.Add(steps.pausedTime() - pausedAtStart)) {
-			return nil, 0, fmt.Errorf("other end-to-end runs held %s past this check's lock wait", strings.Join(paths, ", "))
-		}
-		if !announced && !compactMode() {
-			_, _ = fmt.Fprintln(w, "   Waiting for another end-to-end run to finish...")
-			announced = true
-		}
-		time.Sleep(2 * time.Second)
 	}
 }
 
