@@ -1,3 +1,0 @@
-kind: Changed
-body: The commit queue dashboard marks a running step that a skip cannot end, such as Convex validation, as "finishing, can't be interrupted"
-time: 2026-12-23T10:19:32.685268-07:00
