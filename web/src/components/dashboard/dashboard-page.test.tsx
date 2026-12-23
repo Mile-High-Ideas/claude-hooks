@@ -1,0 +1,197 @@
+import { cleanup, render, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+
+import { DashboardPage } from "@/components/dashboard/dashboard-page"
+import { Toaster } from "@/components/ui/sonner"
+import { TooltipProvider } from "@/components/ui/tooltip"
+import type { QueueState, RunningRun } from "@/lib/types"
+import { queueState, runningRun, step, waitingRun } from "@/test-state"
+
+interface Post {
+  path: string
+  body: unknown
+}
+
+let posts: Post[]
+let refusal: string | null
+
+class NoResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+function serve(state: QueueState) {
+  const answer = async (path: string, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      posts.push({ path, body: JSON.parse(String(init.body)) })
+      return refusal === null
+        ? new Response(null, { status: 204 })
+        : new Response(refusal, { status: 409 })
+    }
+    if (path.startsWith("/api/changelog"))
+      return new Response("## v1\n### Added\n* a `flag`\n")
+    return Response.json(state)
+  }
+  vi.stubGlobal("fetch", vi.fn(answer))
+}
+
+async function show(state: QueueState) {
+  serve(state)
+  render(
+    <TooltipProvider>
+      <DashboardPage />
+      <Toaster />
+    </TooltipProvider>
+  )
+  await screen.findByText("Commit queue")
+}
+
+async function openSheet(name: string) {
+  await userEvent.click(screen.getByRole("button", { name }))
+  return within(await screen.findByRole("dialog"))
+}
+
+async function openRunning(more: Partial<RunningRun>) {
+  const run = runningRun(more)
+  const slot = {
+    slot: 1,
+    owner: "one",
+    repoKey: "app",
+    repo: "app",
+    startedAt: 0,
+    canSkipChecks: true,
+  }
+  await show(queueState({ running: [run], slots: [slot] }))
+  return openSheet("one")
+}
+
+beforeEach(() => {
+  posts = []
+  refusal = null
+  vi.stubGlobal("ResizeObserver", NoResizeObserver)
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+  localStorage.clear()
+})
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+it("keeps the details of a run in its sheet", async () => {
+  await show(
+    queueState({
+      running: [
+        runningRun({ steps: [step("Tests web", { result: "running" })] }),
+      ],
+    })
+  )
+  expect(screen.getByText("Tests web")).toBeTruthy()
+  expect(screen.queryByRole("button", { name: "Stop one" })).toBeNull()
+  const sheet = await openSheet("one")
+  expect(sheet.getByRole("button", { name: "Stop one" })).toBeTruthy()
+  expect(sheet.getByRole("tab", { name: "Timeline" })).toBeTruthy()
+})
+
+it("stops a run on the second click only", async () => {
+  const sheet = await openRunning({})
+  await userEvent.click(sheet.getByRole("button", { name: "Stop one" }))
+  expect(posts).toEqual([])
+  await userEvent.click(
+    sheet.getByRole("button", { name: "Confirm: Stop one" })
+  )
+  expect(posts).toEqual([
+    { path: "/api/runs/stop", body: { repoKey: "app", name: "one" } },
+  ])
+})
+
+it("says why an action failed", async () => {
+  refusal = "the run has ended"
+  const sheet = await openRunning({})
+  await userEvent.click(sheet.getByRole("button", { name: "Pause one" }))
+  expect(await screen.findByText("Could not pause one")).toBeTruthy()
+  expect(screen.getByText("the run has ended")).toBeTruthy()
+})
+
+it("skips one step", async () => {
+  const sheet = await openRunning({
+    pending: [{ name: "Build", typicalMs: 1000 }],
+  })
+  await userEvent.click(
+    sheet.getByRole("button", { name: "Skip Build in one" })
+  )
+  expect(posts[0].body).toEqual({ repoKey: "app", name: "one", step: "Build" })
+  expect(await sheet.findByText("skip requested")).toBeTruthy()
+})
+
+// A step that writes files runs to its end whatever is skipped, and the page
+// must say so rather than leave it looking like a skip that did not work.
+it("labels a step that has to finish", async () => {
+  const sheet = await openRunning({
+    steps: [step("Formatting", { result: "running", finishing: true })],
+  })
+  expect(sheet.getByText("finishing, can't be interrupted")).toBeTruthy()
+  expect(
+    sheet.queryByRole("button", { name: "Skip Formatting in one" })
+  ).toBeNull()
+})
+
+it("offers the e2e skips and says what is skipped", async () => {
+  const sheet = await openRunning({
+    hasE2E: true,
+    e2eSkip: { text: "Android e2e skipped" },
+    suiteGroups: [
+      {
+        group: "mobile",
+        steps: ["End-to-end tests mobile"],
+        names: ["iOS"],
+      },
+    ],
+  })
+  expect(sheet.getByText("Android e2e skipped")).toBeTruthy()
+  expect(sheet.getByRole("button", { name: "Skip e2e in one" })).toBeTruthy()
+  await userEvent.click(
+    sheet.getByRole("button", { name: "Skip mobile e2e tests in one" })
+  )
+  expect(posts[0].body).toEqual({
+    repoKey: "app",
+    name: "one",
+    steps: ["End-to-end tests mobile"],
+  })
+})
+
+it("explains what cannot reach a run's worker", async () => {
+  const sheet = await openRunning({ skipReach: "never", hasE2E: true })
+  for (const label of ["Pause", "Skip e2e", "Skip all checks"])
+    expect(
+      sheet.getByRole("note", { name: new RegExp(`^${label}: not available`) })
+    ).toBeTruthy()
+})
+
+it("moves a waiting run up the line", async () => {
+  await show(
+    queueState({
+      waiting: [waitingRun("a"), waitingRun("b", { position: 2 })],
+    })
+  )
+  const sheet = await openSheet("b")
+  await userEvent.click(sheet.getByRole("button", { name: "Move b up" }))
+  expect(posts).toEqual([
+    { path: "/api/waiting/reorder", body: { ids: ["ticket-b", "ticket-a"] } },
+  ])
+})
+
+it("shows stats over the server's window, and the changelog", async () => {
+  await show(queueState({ defaultWindow: 35 }))
+  const stats = await openSheet("Stats")
+  expect(stats.getByText("last 35 runs")).toBeTruthy()
+  await userEvent.keyboard("{Escape}")
+  const changelog = await openSheet("Changelog of v1")
+  expect(await changelog.findByText("flag")).toBeTruthy()
+})

@@ -1,20 +1,14 @@
 package queuedash
 
 import (
-	_ "embed"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/milehighideas/claude-hooks/internal/workerpool"
 )
-
-//go:embed dashboard.html
-var dashboardHTML string
 
 // RecentLimit is how many finished runs the results list shows.
 const RecentLimit = 25
@@ -35,6 +29,7 @@ type Dashboard struct {
 	version       string
 	changelog     string
 	installed     func() string
+	pageDir       string
 
 	mu       sync.Mutex
 	lastAt   time.Time
@@ -75,6 +70,7 @@ func (d *Dashboard) State(window int) (DashboardState, int, error) {
 	state.Targets = d.currentTargets()
 	state.Devices = d.currentDevices(scan.Slots)
 	state.Version = d.currentVersion()
+	state.DefaultWindow = d.defaultWindow
 	return state, scan.Ingested, nil
 }
 
@@ -106,16 +102,8 @@ func (d *Dashboard) scan() (Scan, error) {
 // /reports/<escaped run id>/<path> serves one of them. GET /api/changelog is
 // the running version's changelog.
 func (d *Dashboard) Handler() http.Handler {
-	page := withDefaultWindow(dashboardHTML, d.defaultWindow)
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(page))
-	})
+	mux.HandleFunc("/", d.servePage)
 	mux.HandleFunc("/api/state", func(w http.ResponseWriter, r *http.Request) {
 		state, _, err := d.State(clampWindow(r.URL.Query().Get("window"), d.defaultWindow))
 		if err != nil {
@@ -149,11 +137,4 @@ func clampWindow(raw string, fallback int) int {
 		n = fallback
 	}
 	return min(max(n, 1), 1000)
-}
-
-// withDefaultWindow stamps the served window on the page's run-window
-// select as data-default, which the page starts from before any choice the
-// browser saved. Without it --window would never take effect.
-func withDefaultWindow(html string, window int) string {
-	return strings.Replace(html, `<select id="window">`, fmt.Sprintf(`<select id="window" data-default="%d">`, window), 1)
 }

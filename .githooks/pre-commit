@@ -9,6 +9,7 @@
 #      not whatever was last built.
 #   2. Run bin/pre-commit, which reads .pre-commit.json and enforces the
 #      enabled features (currently goLint + changelog).
+#      Then, when web/ is staged, lint, type check and test the page.
 #   3. Run `go test ./...` — the binary's `tests` feature targets JS
 #      package-manager workspaces and isn't viable for a Go repo.
 #   4. At the same time, run the same `go test ./...` on a Linux worker
@@ -25,6 +26,11 @@ go build -o bin/pre-commit ./cmd/pre-commit/
 
 echo "→ Running pre-commit checks"
 ./bin/pre-commit
+
+if ! git diff --cached --quiet -- web; then
+    echo "→ Checking the dashboard page (just web-check)"
+    just web-check
+fi
 
 # The same tests on a Linux worker, as CI runs them on ubuntu-latest, at the
 # same time as this machine's run. linux-tests.sh snapshots the index, so it

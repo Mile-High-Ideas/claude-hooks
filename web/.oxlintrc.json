@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "jsx-a11y", "import"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "rules": {
+    "react/react-in-jsx-scope": "off",
+    "import/no-unassigned-import": "off",
+    "eslint/no-underscore-dangle": ["error", { "allow": ["__PAGE_VERSION__"] }],
+    // shadcn's Item is a div, which takes its list role as an attribute.
+    "jsx-a11y/prefer-tag-over-role": "off",
+    // Badges and cut-off text take the focus so that their tooltips can be
+    // read without a mouse.
+    "jsx-a11y/no-noninteractive-tabindex": "off"
+  },
+  "ignorePatterns": ["dist", "src/components/ui"]
+}

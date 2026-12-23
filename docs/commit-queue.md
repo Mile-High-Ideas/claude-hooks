@@ -489,18 +489,39 @@ commit-queue dashboard --port 4181 --window 100
 commit-queue dashboard --once          # print the bottleneck summary and exit
 ```
 
-One page that refreshes every two seconds:
+The page refreshes every two seconds. It lists each run on one line, and a click on a run opens a sheet with everything about it:
 
-- **Version:** the version the server was built as, next to the title; click it for the changelog. When another build has replaced the binary since the server started, it says so: restart the dashboard to run it.
-- **Running:** each commit step by step against typical times, with a timeline. Slots taken with `acquire` show too, though they have no log.
-- **Waiting:** the line in serving order, with position, repo and wait time. With a workers file, a target menu on each waiting run picks where its checks run (see "Targets and scheduling"). Drag rows, or use ↑ ↓, to reorder; drop one on a running commit to swap them; Cancel takes a run out of the line.
+- **Running:** each commit's current step, progress and time in its slot. Its sheet has the actions (Skip e2e, Skip all checks, Pause / Resume, Back in line, Stop) and three tabs. **Checks** lists every step against its typical time, the ones still to come last, each with a skip button. **Timeline** shows when each ran. **Reports** shows the run's report folder. Slots taken with `acquire` show too, though they have no log.
+- **Waiting:** the line in serving order. Drag a row to reorder it, or drop it on a running commit to swap them. Its sheet moves it up or down, picks a target with a workers file (see "Targets and scheduling"), skips checks, or cancels it.
+- **Recent:** the newest finished runs. A run's sheet says how it went, which checks wrote findings, its timeline and its reports.
+- **Abandoned:** runs whose runner is gone, when there are any, with a way to clear them.
+- **Stats:** p50/p95 per step over the last N runs, slot time split by test mode (`testConfig.parallel`), and the slowest runs.
+- **Version:** the version the server was built as; click it for the changelog. When another build has replaced the binary since the server started, it says so: restart the dashboard to run it.
+
+An open sheet follows its commit from the line to its result. Actions that end something (Stop, Back in line, Skip all checks) ask for a second click.
+
+Some things the sheets say:
+
 - **Steps without a result:** a step whose log never says how it ended shows as ended (grey, no time) once its group or its run has ended, and is left out of the typical times. Checks run at the same time, so another check ending does not end it.
-- **Running cards:** Stop and Back in line (each asks for a second click), Pause / Resume (with a **paused** badge counting the time), and a skip button on each running or upcoming step.
-- **Recently finished:** results, time in slot, and whether the app test suites ran in parallel or one after another (`testConfig.parallel`).
 - **Why a suite runs:** each e2e suite's step says which of its paths the commit changed and how many files, such as "apps/mobile (6 files), packages/backend (9 files); 3 ignored" (see `ignore` in [pre-commit](pre-commit.md#end-to-end-tests)).
-- **Upcoming steps:** a running commit's card lists the checks it has still to do. They come from the repository's newest finished run and from the run's own `.pre-commit.json`: a check its config turned off, and an e2e or oracle suite whose paths the commit does not touch, are left out, and a check that has never run is listed with no time estimate. Per-app steps (`Tests web`) come from the older run only.
-- **Reports:** every run whose pre-commit announced a report folder (`Reports will be written to: …`) gets a Reports button, on its running card and its row under Recently finished. It opens the run's `analysis-reports/<branch>_<stamp>/` folder grouped by check, checks that wrote `findings.txt` first: text shown inline (the last 1 MB of a long one, terminal colors stripped), screenshots and videos previewed, HTML reports in a sandboxed frame. Expanding a finished run lists the checks that wrote findings. Each step in a run's step list and timeline has its own report button once its report is written (red when it wrote findings), which opens the viewer on that step's report. While a run is still going the open viewer reloads its file list every few seconds, and a folder that is not there yet reads "Reports are still on their way from <runner>" (a remote run, whose reports its runner copies back) instead of "no longer exists", which is kept for finished runs. The folder is read where the run left it, so a removed worktree takes its reports with it.
-- **Bottlenecks:** p50/p95 per step over the last N runs, and slot time split by test mode.
+- **Upcoming steps:** the checks a running commit has still to do come from the repository's newest finished run and from the run's own `.pre-commit.json`: a check its config turned off, and an e2e or oracle suite whose paths the commit does not touch, are left out, and a check that has never run is listed with no time estimate. Per-app steps (`Tests web`) come from the older run only.
+- **Reports:** every run whose pre-commit announced a report folder (`Reports will be written to: …`) has a Reports tab: its `analysis-reports/<branch>_<stamp>/` folder grouped by check, opened on the first check that wrote `findings.txt`. Text shows inline (the last 1 MB of a long one, terminal colors stripped), screenshots and videos are previewed, HTML reports open in a sandboxed frame. A step has its own report button once its report is written, red when it wrote findings. While a run is going the file list reloads every few seconds, and a folder that is not there yet reads "Reports are still on their way from <runner>" (a remote run, whose reports its runner copies back) instead of "no longer exists". The folder is read where the run left it, so a removed worktree takes its reports with it.
+
+### Changing the page
+
+The page is a React app in `web/`, made of [shadcn](https://ui.shadcn.com) components (`bunx --bun shadcn@latest add <name>`). It is built apart from the Go server, so a change to it needs no new binary and no restart:
+
+```bash
+just web        # build it for the running dashboard; then reload the browser
+just web-dev    # or edit it with live reload, on http://localhost:5173
+just web-check  # format, lint, types and tests
+```
+
+`just web` puts the page in `~/.local/share/commit-queue/dashboard` (`--page` or `COMMIT_QUEUE_DASHBOARD_PAGE` for another folder). A release has the page of its commit built in. The server serves whichever was built last, so a new release replaces an older `just web`. `just web-dev` sends its calls to the running dashboard: its buttons act on real runs.
+
+A change to the API and the page together still needs both: an older server answers a newer page until it is updated.
+
+`just outdated` lists the packages of `web/` and the Go modules that have a newer version.
 
 Every scan stores newly finished runs in `<state>/history.jsonl`. The first scan backfills every log on disk. `COMMIT_QUEUE_DASHBOARD_PORT` sets the default port. The page and its statistics cover every repo using the queue, each run labelled with its repo.
 
