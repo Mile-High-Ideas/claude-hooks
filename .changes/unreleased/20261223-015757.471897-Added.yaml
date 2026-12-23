@@ -1,3 +1,0 @@
-kind: Added
-body: pre-commit refuses the commit when files left the index during the checks although they are still on disk, or files were staged that are not on disk
-time: 2026-12-23T01:57:57.471897-07:00
