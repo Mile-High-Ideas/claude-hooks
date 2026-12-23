@@ -603,6 +603,15 @@ func run() error {
 	signals := newCheckSignals()
 	defer signals.seal()
 
+	// With a suite that has its own order on this system, each suite waits for
+	// itself, after the checks that stage files; else the check waits as a whole.
+	e2eConfig := withNamedSuites(config.E2E, e2eSuites)
+	e2eWaitsFor := e2eStartAfter(config)
+	if suitesStartApart(e2eConfig, stagedFiles, allFiles, runtime.GOOS) {
+		e2eConfig.startChecks = &startChecks{signals: signals, startAfter: e2eConfig.StartAfter}
+		e2eWaitsFor = stagingChecks(config)
+	}
+
 	asyncCheck := func(displayName, configKey string, fn func() error) {
 		finish := signals.launch(configKey)
 		asyncWg.Add(1)
@@ -611,9 +620,9 @@ func run() error {
 			defer finish()
 			if configKey == "e2e" {
 				if !allFiles {
-					announceUnusedE2E(os.Stdout, stagedFiles, withNamedSuites(config.E2E, e2eSuites), runtime.GOOS)
+					announceUnusedE2E(os.Stdout, stagedFiles, e2eConfig, runtime.GOOS)
 				}
-				waitForE2EStart(os.Stdout, signals, e2eStartAfter(config))
+				waitForE2EStart(os.Stdout, signals, e2eWaitsFor)
 			}
 			collectResult(configKey, runCheck(os.Stdout, displayName, configKey, fn))
 		}()
@@ -668,7 +677,7 @@ func run() error {
 				fmt.Println("  END-TO-END TESTS")
 				fmt.Println("================================")
 			}
-			if err := checkE2E(os.Stdout, stagedFiles, allFiles, withNamedSuites(config.E2E, e2eSuites)); err != nil {
+			if err := checkE2E(os.Stdout, stagedFiles, allFiles, e2eConfig); err != nil {
 				printStatus("End-to-end tests", false, "")
 				return err
 			}

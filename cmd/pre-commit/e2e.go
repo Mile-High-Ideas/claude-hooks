@@ -57,6 +57,9 @@ type E2EConfig struct {
 	// compete with them for CPU. Only checks running in this invocation are
 	// waited for; a failing one still lets e2e start. Empty: start at once.
 	StartAfter []string `json:"startAfter,omitempty"`
+	// startChecks is set when the suites wait for the other checks themselves
+	// (suitesStartApart).
+	startChecks *startChecks
 	// Only limits the run to the suites with these names (--e2e-suites);
 	// empty means every suite. Not read from .pre-commit.json.
 	Only []string `json:"-"`
@@ -151,6 +154,12 @@ type E2ESuite struct {
 	// is also the order sequential runs use. A named suite that is not
 	// running in this invocation is not waited for.
 	StartAfter []string `json:"startAfter,omitempty"`
+	// StartAfterOn replaces, on the systems it names (runtime.GOOS values),
+	// both StartAfter and the config's startAfter for this suite. It names
+	// suites listed before this one and checks; an empty list starts the
+	// suite at once. Needs Parallel. For a machine where two suites do not
+	// compete, such as a Linux runner whose emulator is on another host.
+	StartAfterOn map[string][]string `json:"startAfterOn,omitempty"`
 }
 
 const (
@@ -233,9 +242,8 @@ func runSuitesSequential(w io.Writer, suites []E2ESuite, config E2EConfig, run e
 	return errs
 }
 
-// runSuitesParallel starts every suite at once, except that a suite with
-// StartAfter first waits for those of its named suites that are running here,
-// and returns their errors in suites order once all of them have finished.
+// runSuitesParallel starts every suite at once, except that each first
+// waits for its turn (waitForTurn), and returns their errors in suites order once all of them have finished.
 // Writes to w are serialized so lines from different suites never interleave
 // mid-line.
 func runSuitesParallel(w io.Writer, suites []E2ESuite, config E2EConfig, run e2eRun) []error {
@@ -251,31 +259,12 @@ func runSuitesParallel(w io.Writer, suites []E2ESuite, config E2EConfig, run e2e
 		go func() {
 			defer wg.Done()
 			defer close(done[suite.Name])
-			waitForSuites(shared, suite, done)
+			waitForTurn(shared, suite, config, done)
 			errs[index] = runOrSkipSuite(shared, suite, config, run)
 		}()
 	}
 	wg.Wait()
 	return errs
-}
-
-// waitForSuites blocks until the suites in suite.StartAfter that run in this
-// invocation (those in done) have finished, saying which ones it waits for.
-// It holds no lock or slot while it waits.
-func waitForSuites(w io.Writer, suite E2ESuite, done map[string]chan struct{}) {
-	var waiting []string
-	for _, name := range suite.StartAfter {
-		if _, ok := done[name]; ok {
-			waiting = append(waiting, name)
-		}
-	}
-	if len(waiting) == 0 {
-		return
-	}
-	_, _ = fmt.Fprintf(w, "  ⏸ %s starts after: %s\n", shownAs(e2eStepName(suite)), strings.Join(waiting, ", "))
-	for _, name := range waiting {
-		<-done[name]
-	}
 }
 
 // validateSuiteStartAfter rejects a suite's startAfter names that are not

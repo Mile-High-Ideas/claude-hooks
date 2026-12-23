@@ -963,6 +963,14 @@ in `e2eConfig`:
   A named suite that is not running in this invocation (not affected, another
   OS, outside `--e2e-suites`) is not waited for. The log says
   `⏸ End-to-end tests <suite> starts after: ...`.
+- **Order per system.** `"startAfterOn": {"linux": []}` on a suite replaces, on
+  that system (`runtime.GOOS`), both its own `startAfter` and the config's: with
+  an empty list the suite starts at once, while the others keep waiting. It may
+  also name suites listed before it and checks (`["portal", "tests"]`). Use it
+  where two suites do not compete, such as a Linux runner whose Android emulator
+  is on another machine, and leave the order as it is on a Mac that runs them
+  all. It needs `parallel`. Only `convex.stageGenerated` still comes first: a
+  suite never starts before the files its pass is recorded for are staged.
 - **Ignored files.** `ignore` lists files that do not run a suite although they
   are under its `paths`, such as release notes, docs and unit tests. The list in
   `e2eConfig` applies to every suite, and a suite's own `ignore` adds to it. A

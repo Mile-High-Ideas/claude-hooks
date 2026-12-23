@@ -1,0 +1,3 @@
+kind: Added
+body: An e2e suite can have its own start order per system with `startAfterOn`, such as starting at once on a Linux runner whose emulator is on another machine while the other suites wait for the unit tests
+time: 2026-12-23T12:15:00.000000-07:00
