@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'An action the queue refused, such as a stop, stays shown with its run until it is dismissed or tried again, instead of disappearing after 10 seconds'
-time: 2026-12-23T14:40:02.1-07:00
