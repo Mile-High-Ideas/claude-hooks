@@ -126,3 +126,33 @@ func TestAStepShowsTheReasonItsLogGives(t *testing.T) {
 		t.Error("a requeued run kept its first attempt's reasons")
 	}
 }
+
+func TestASuiteWithInputsIsPendingUntilItsLogRulesItOut(t *testing.T) {
+	config := `{
+  "features": { "e2e": true },
+  "e2eConfig": { "suites": [
+    { "name": "mobile", "label": "iOS", "paths": ["packages/"], "inputs": ["list-inputs"] }
+  ] }
+}`
+	const step = "End-to-end tests mobile"
+	run := Run{Plan: planFor(t, config, stagedFiles{known: true, files: []string{"packages/a.ts"}}, false)}
+	if got, want := run.Plan.reasonFor(step), "packages (1 file); runs only if it uses what changed"; got != want {
+		t.Errorf("reason %q, want %q", got, want)
+	}
+	if !slices.Contains(PendingSteps(run, nil), step) {
+		t.Error("the suite is not pending before the log speaks of it")
+	}
+
+	log := ParseLog("  ℹ End-to-end tests mobile is labelled: End-to-end tests iOS\n" +
+		"  ℹ End-to-end tests iOS does not run: it uses nothing changed in packages (1 file)\n")
+	run.ruledOut = log.RuledOut
+	if slices.Contains(PendingSteps(run, nil), step) {
+		t.Error("the suite is still pending after the log ruled it out")
+	}
+
+	log = ParseLog("  ℹ End-to-end tests mobile does not run: it uses nothing changed in packages (1 file)\n" +
+		"  ℹ End-to-end tests mobile runs for: packages (2 files)\n")
+	if log.RuledOut[step] {
+		t.Error("the last word was that it runs")
+	}
+}

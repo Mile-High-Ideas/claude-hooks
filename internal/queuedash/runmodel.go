@@ -76,6 +76,7 @@ func BuildRun(in RunInput) Run {
 		ChecksSkipped:    parsed.ChecksSkipped,
 		slotHolders:      parsed.SlotHolders,
 		suitesInLog:      slices.Sorted(maps.Keys(parsed.Reasons)),
+		ruledOut:         parsed.RuledOut,
 		Steps:            steps,
 		Where:            in.Where,
 	})

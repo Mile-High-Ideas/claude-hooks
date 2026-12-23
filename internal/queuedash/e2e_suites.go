@@ -41,11 +41,12 @@ type SuiteGroupAction struct {
 const e2ePrefix = commitqueue.EndToEndStep + " "
 
 // e2eSuitesOf lists the e2e suites that apply to run, in the order its plan and
-// its log have them. suites is what the repository's config calls them.
+// its log have them, without the ones its log says do not run. suites is what the
+// repository's config calls them.
 func e2eSuitesOf(run Run, suites suiteInfo) []E2ESuite {
 	var steps []string
 	add := func(step string) {
-		if strings.HasPrefix(step, e2ePrefix) && !slices.Contains(steps, step) {
+		if strings.HasPrefix(step, e2ePrefix) && !run.ruledOut[step] && !slices.Contains(steps, step) {
 			steps = append(steps, step)
 		}
 	}

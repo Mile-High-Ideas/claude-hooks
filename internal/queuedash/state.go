@@ -21,7 +21,7 @@ func PendingSteps(run Run, history []Run) []string {
 	}
 	pending := []string{}
 	add := func(name string) {
-		if !seen[name] {
+		if !seen[name] && !run.ruledOut[name] {
 			seen[name] = true
 			pending = append(pending, name)
 		}

@@ -113,6 +113,13 @@ type E2ESuite struct {
 	// Ignore adds this suite's own patterns to the config's. Loading the
 	// config puts both here, so the suite's pass key covers them.
 	Ignore []string `json:"ignore,omitempty"`
+	// Inputs is a command that lists what the suite tests in a git tree, given
+	// as its last argument: "<name>\t<digest>" per line, a name being a file or
+	// "<file>#<part>". When a staged file is under Paths, the suite runs only if
+	// the lists of HEAD and of what is staged differ, and its passes go by the
+	// list instead of by all that Paths hold. When the command fails, Paths
+	// decide. Empty: Paths decide.
+	Inputs []string `json:"inputs,omitempty"`
 	// Dir is the working directory for Command, relative to the repo root.
 	Dir string `json:"dir"`
 	// Command and Args run the suite, e.g. "bunx" ["playwright", "test"].
@@ -151,25 +158,6 @@ const (
 	defaultE2ELockWaitSeconds = 6 * 60 * 60
 )
 
-// e2eSuitesToRun returns the suites for this OS whose paths contain a changed
-// file, or every suite for this OS when all is set.
-func e2eSuitesToRun(files []string, suites []E2ESuite, all bool, goos string) []E2ESuite {
-	var selected []E2ESuite
-	for _, suite := range suites {
-		if len(suite.OS) > 0 && !slices.Contains(suite.OS, goos) {
-			continue
-		}
-		if all {
-			selected = append(selected, suite)
-			continue
-		}
-		if suite.files().Reason(files).Runs() {
-			selected = append(selected, suite)
-		}
-	}
-	return selected
-}
-
 // e2eStepName names a suite's step in the compact log. It starts with the
 // "End-to-end tests" check's name, so the queue dashboard shows each suite as
 // its own line nested under that check, as it does "Tests web" under "Tests".
@@ -200,9 +188,12 @@ func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 	if err != nil {
 		return err
 	}
-	suites := e2eSuitesToRun(files, named, all, runtime.GOOS)
-	printSuiteLabels(w, suites)
-	printE2EReasons(w, files, named, all, runtime.GOOS)
+	staged := ""
+	if !all && slices.ContainsFunc(named, func(s E2ESuite) bool { return len(s.Inputs) > 0 }) {
+		// Without it, the suites go by their paths.
+		staged, _ = stagedTree()
+	}
+	suites := decideSuites(w, files, named, all, staged, runtime.GOOS)
 	if len(suites) == 0 {
 		return nil
 	}

@@ -143,6 +143,40 @@ func TestTheSuitesOfARunComeFromItsPlanAndItsLog(t *testing.T) {
 	}
 }
 
+// A suite that uses nothing of what changed is left out once its run says so: it
+// is no part of what is skipped, and there is nothing of it to skip.
+func TestASuiteTheLogRulesOutDoesNotApply(t *testing.T) {
+	names := suiteInfo{portalSuite.Step: portalSuite, iosSuite.Step: iosSuite, androidSuite.Step: androidSuite}
+	plan := &StepPlan{steps: []string{"End-to-end tests", portalSuite.Step, iosSuite.Step, androidSuite.Step}}
+	const ruledOut = "  ℹ End-to-end tests mobile is labelled: End-to-end tests iOS\n" +
+		"  ℹ End-to-end tests iOS does not run: it uses nothing changed in packages (1 file)\n"
+	for _, tc := range []struct {
+		name, log   string
+		asked       []string
+		text, group string
+	}{
+		{"both apply", "", []string{iosSuite.Step, androidSuite.Step}, "mobile e2e skipped", ""},
+		{"iOS left out, Android skipped", ruledOut, []string{androidSuite.Step}, "Android e2e skipped", ""},
+		{"iOS left out, the group skipped before", ruledOut, []string{iosSuite.Step, androidSuite.Step}, "Android e2e skipped", ""},
+		{"iOS left out, nothing skipped", ruledOut, nil, "", "Android"},
+		{"iOS left out, only that asked", ruledOut, []string{iosSuite.Step}, "", "Android"},
+		{"iOS left out, all e2e skipped", ruledOut, []string{"End-to-end tests"}, "e2e skipped", ""},
+	} {
+		run := Run{State: StateRunning, Plan: plan, SkipRequested: tc.asked, ruledOut: ParseLog(tc.log).RuledOut}
+		run.E2ESuites = e2eSuitesOf(run, names)
+		text, group := "", ""
+		if skip := run.skipOf(); skip != nil {
+			text = skip.Text
+		}
+		for _, action := range run.groupActions() {
+			group += strings.Join(action.Names, ", ")
+		}
+		if text != tc.text || group != tc.group {
+			t.Errorf("%s: %q with a button for %q, want %q and %q", tc.name, text, group, tc.text, tc.group)
+		}
+	}
+}
+
 func TestThePageShowsThePillAndTheGroupButtons(t *testing.T) {
 	page, err := os.ReadFile("dashboard.html")
 	if err != nil {
