@@ -1,3 +1,0 @@
-kind: Added
-body: An e2e suite can have a `label`, such as "iOS" for the suite "mobile", which the log and the dashboard show instead of its name; passes, GitHub statuses, skips and past timings still go by the name
-time: 2026-12-22T14:30:00.520448-07:00
