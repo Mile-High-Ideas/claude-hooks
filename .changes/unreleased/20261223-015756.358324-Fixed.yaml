@@ -1,0 +1,3 @@
+kind: Fixed
+body: Test, e2e and oracle suites no longer get the repository variables of the commit being checked. A suite that downloaded a library with git, as `pod install` does, could overwrite what was staged, and the commit would have deleted every other file
+time: 2026-12-23T01:57:56.358324-07:00

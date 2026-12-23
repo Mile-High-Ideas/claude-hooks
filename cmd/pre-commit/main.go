@@ -323,10 +323,18 @@ func main() {
 		reportDir = setupReportDir(reportDir)
 	}
 
+	// An audit makes no commit, so its index is nobody's concern.
+	var index *indexSnapshot
+	if !allFiles && !standalone {
+		index = snapshotIndex()
+	}
 	err := run()
 	// A skipped step's processes may still be cleaning up.
 	steps.ending.Wait()
 	err = steps.settle(os.Stdout, err)
+	if err == nil {
+		err = index.verify()
+	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)

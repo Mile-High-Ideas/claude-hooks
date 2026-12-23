@@ -499,12 +499,7 @@ func runWithTimeout(step, dir string, env map[string]string, limit suiteLimit, n
 		cmd.Err = nil
 	}
 	cmd.Dir = dir
-	if len(env) > 0 {
-		cmd.Env = os.Environ()
-		for key, value := range env {
-			cmd.Env = append(cmd.Env, key+"="+value)
-		}
-	}
+	cmd.Env = suiteEnviron(env)
 	var output bytes.Buffer
 	cmd.Stdout = &output
 	cmd.Stderr = &output
