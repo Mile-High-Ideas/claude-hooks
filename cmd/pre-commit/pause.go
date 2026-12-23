@@ -217,11 +217,12 @@ type processEntry struct {
 }
 
 // pauseAwareTimeout closes its channel once timeout has passed outside any
-// pause, or never when finished closes first.
-func pauseAwareTimeout(finished <-chan struct{}, timeout time.Duration) <-chan struct{} {
+// pause and any time that waited counts, or never when finished closes first.
+func pauseAwareTimeout(finished <-chan struct{}, timeout time.Duration, waited *waitClock) <-chan struct{} {
 	fired := make(chan struct{})
 	start := time.Now()
-	pausedAtStart := steps.pausedTime()
+	excused := func() time.Duration { return steps.pausedTime() + waited.time() }
+	excusedAtStart := excused()
 	go func() {
 		timer := time.NewTimer(timeout)
 		defer timer.Stop()
@@ -230,7 +231,7 @@ func pauseAwareTimeout(finished <-chan struct{}, timeout time.Duration) <-chan s
 			case <-finished:
 				return
 			case <-timer.C:
-				active := time.Since(start) - (steps.pausedTime() - pausedAtStart)
+				active := time.Since(start) - (excused() - excusedAtStart)
 				if active >= timeout {
 					close(fired)
 					return

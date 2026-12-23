@@ -170,3 +170,32 @@ func TestRunOfARepoThatHasNotOptedInChoosesForItself(t *testing.T) {
 		t.Errorf("log = %s, want one of this machine's slots", log)
 	}
 }
+
+// A run queued on Auto can start on a free target before anyone can pin it.
+func TestRunTargetPinsFromTheStart(t *testing.T) {
+	for _, target := range []string{"m1-ci", "local"} {
+		code, log, seen := poolRun(t, target, "", onlyUp("tower-ci", "m1-ci"))
+		if code != 0 || seen != target+"\n" {
+			t.Errorf("--target %s: exit %d, the hook ran for %q:\n%s", target, code, seen, log)
+		}
+	}
+}
+
+func TestRunFlags(t *testing.T) {
+	isolate(t)
+	withPool(t)
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"an unknown worker", []string{"--target", "pi", "issue-9", "."}, `unknown target "pi"`},
+		{"no worker", []string{"--target="}, `unknown target ""`},
+		{"an unknown flag", []string{"--fast", "issue-9", "."}, "usage:"},
+	} {
+		var errOut bytes.Buffer
+		if code := runCommand(tc.args, 0, &errOut); code != 2 || !strings.Contains(errOut.String(), tc.want) {
+			t.Errorf("%s: exit %d, %q; want 2 and %q", tc.name, code, errOut.String(), tc.want)
+		}
+	}
+}

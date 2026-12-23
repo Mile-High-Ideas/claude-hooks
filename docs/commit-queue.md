@@ -464,6 +464,7 @@ or from the command line:
 
 ```bash
 commit-queue target issue-12 m1-ci   # or: local, auto
+commit-queue run --target m1-ci issue-12 <worktree> -F msg.txt   # from the start
 ```
 
 A run that has started keeps its target: a pin applies only while the run

@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -63,10 +64,34 @@ func TestCheckE2EWithABuildLimit(t *testing.T) {
 	if err := checkE2E(&out, []string{"apps/mobile/a.ts"}, false, suite(`sleep 3; touch "$E2E_BUILD_DONE"; sleep 0.5`)); err != nil {
 		t.Errorf("a build longer than the tests' limit: %v", err)
 	}
+	if err := checkE2E(&out, []string{"apps/mobile/a.ts"}, false, suite(`touch "$E2E_BUILD_DONE" "$E2E_WAITING"; sleep 3; rm "$E2E_WAITING"; sleep 0.5`)); err != nil {
+		t.Errorf("a wait longer than the tests' limit: %v", err)
+	}
 	out.Reset()
 	err := checkE2E(&out, []string{"apps/mobile/a.ts"}, false, suite(`touch "$E2E_BUILD_DONE"; echo "[Passed] Sign in (1s)"; sleep 60`))
 	const want = "timed out after 2s (limit timeoutSeconds): 1 test passed, none failed"
 	if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(out.String(), want) {
 		t.Errorf("err = %v, want %q there and in:\n%s", err, want, out.String())
+	}
+}
+
+// Time a suite waits for something shared is not the time of its build or tests.
+func TestWaitingCountsTowardsNoLimit(t *testing.T) {
+	useSteps(t)
+	dir := t.TempDir()
+	built, waiting := filepath.Join(dir, "done"), filepath.Join(dir, "waiting")
+	writeFile(t, waiting, "")
+	time.AfterFunc(600*time.Millisecond, func() { _ = os.Remove(waiting) })
+	begun := time.Now()
+	got := expiry(t, suiteLimit{tests: time.Hour, build: 300 * time.Millisecond, built: built, waiting: waiting, mostWait: time.Hour})
+	if took := time.Since(begun); !got.building || took < 700*time.Millisecond {
+		t.Errorf("after %v: %+v, want the build's limit, counted from when the wait ended", took, got)
+	}
+
+	writeFile(t, waiting, "")
+	begun = time.Now()
+	got = expiry(t, suiteLimit{tests: 200 * time.Millisecond, waiting: waiting, mostWait: 500 * time.Millisecond})
+	if took := time.Since(begun); got.setting != "timeoutSeconds" || took < 500*time.Millisecond {
+		t.Errorf("after %v: %+v, want the tests' limit once the most waiting time is up", took, got)
 	}
 }

@@ -47,7 +47,7 @@ import (
 )
 
 const usage = `usage:
-  commit-queue run [--skip-e2e] <name> <worktree> <git commit args...>
+  commit-queue run [--skip-e2e] [--target <auto|local|worker>] <name> <worktree> <git commit args...>
   commit-queue acquire <name> [--pid <owner pid>]
   commit-queue release <name>
   commit-queue move <name> <position>   reorder the line; 1 is next

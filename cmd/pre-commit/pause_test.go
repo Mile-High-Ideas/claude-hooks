@@ -124,7 +124,7 @@ func TestPauseAwareTimeoutLeavesOutPausedTime(t *testing.T) {
 
 	setPaused(true)
 	control.applyPause()
-	fired := pauseAwareTimeout(finished, 200*time.Millisecond)
+	fired := pauseAwareTimeout(finished, 200*time.Millisecond, &waitClock{})
 	select {
 	case <-fired:
 		t.Fatal("the timeout fired while the run was paused")

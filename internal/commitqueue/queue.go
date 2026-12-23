@@ -153,6 +153,9 @@ type Caller struct {
 	CanSkipChecks bool
 	// Hold queues the caller on hold (Ticket.HeldAt).
 	Hold bool
+	// OnResume, if set, is called once when that hold is lifted. It must not
+	// call the queue.
+	OnResume func()
 }
 
 func (c Caller) slotPID() int {

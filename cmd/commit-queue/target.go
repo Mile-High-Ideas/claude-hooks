@@ -12,17 +12,9 @@ import (
 // a worker in the workers file. Without a workers file only auto and local
 // exist.
 func setRunTarget(name, target string, out, errOut io.Writer) int {
-	pool, err := workerpool.LoadPool(workerpool.DefaultPath())
-	if err != nil && !errors.Is(err, workerpool.ErrNotConfigured) {
-		say(errOut, "commit-queue: %v\n", err)
-		return 1
-	}
-	if errors.Is(err, workerpool.ErrNotConfigured) {
-		pool = workerpool.Pool{LocalLabel: workerpool.DefaultLocalLabel}
-	}
-	if !pool.HasTarget(target) {
-		say(errOut, "commit-queue: unknown target %q; use auto, local or a worker from %s\n", target, workerpool.DefaultPath())
-		return 2
+	pool, code := poolWithTarget(target, errOut)
+	if code != 0 {
+		return code
 	}
 	q, _, repo, err := openQueue(".", 0)
 	if err != nil {
@@ -35,6 +27,30 @@ func setRunTarget(name, target string, out, errOut io.Writer) int {
 	}
 	say(out, "[commit-queue] %s will run on %s\n", name, targetLabel(pool, target))
 	return 0
+}
+
+// poolWithTarget loads the workers file and makes sure that target is one of its
+// targets. It returns the exit code to end with, or 0.
+func poolWithTarget(target string, errOut io.Writer) (workerpool.Pool, int) {
+	pool, err := workerpool.LoadPool(workerpool.DefaultPath())
+	if err != nil && !errors.Is(err, workerpool.ErrNotConfigured) {
+		say(errOut, "commit-queue: %v\n", err)
+		return pool, 1
+	}
+	if errors.Is(err, workerpool.ErrNotConfigured) {
+		pool = workerpool.Pool{LocalLabel: workerpool.DefaultLocalLabel}
+	}
+	if target == "" || !pool.HasTarget(target) {
+		say(errOut, "commit-queue: unknown target %q; use auto, local or a worker from %s\n", target, workerpool.DefaultPath())
+		return pool, 2
+	}
+	return pool, 0
+}
+
+// checkTarget returns 0 when target is one that a run can be sent to.
+func checkTarget(target string, errOut io.Writer) int {
+	_, code := poolWithTarget(target, errOut)
+	return code
 }
 
 // targetLabel is how target reads to a person.
