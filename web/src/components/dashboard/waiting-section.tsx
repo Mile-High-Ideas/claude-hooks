@@ -3,6 +3,7 @@ import { useState, type DragEvent } from "react"
 
 import { useDashboard } from "@/components/dashboard/dashboard-context"
 import { E2ESkippedBadge } from "@/components/dashboard/run-badges"
+import { RunProblemBadge } from "@/components/dashboard/run-problem"
 import { RunRow } from "@/components/dashboard/run-row"
 import { Section } from "@/components/dashboard/section"
 import { ToneBadge } from "@/components/dashboard/tone-badge"
@@ -55,6 +56,7 @@ function WaitingRow({
               {down.label} doesn&apos;t answer
             </ToneBadge>
           )}
+          <RunProblemBadge run={run} />
           <E2ESkippedBadge skip={run.e2eSkip} />
         </>
       }

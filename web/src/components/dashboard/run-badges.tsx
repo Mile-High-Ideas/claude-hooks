@@ -91,6 +91,27 @@ export function PausedBadge({
   )
 }
 
+/** Someone asked the run to stop, or to go back in line, and it is ending. */
+export function StoppingBadge({
+  run,
+  nowMs,
+}: {
+  run: RunningRun
+  nowMs: number
+}) {
+  if (!run.stopAskedAt) return null
+  const since = nowMs - run.stopAskedAt
+  return (
+    <ToneBadge
+      tone="warning"
+      hint="Its checks are being ended. A check gets up to 20 seconds to close what it started, such as servers and simulators."
+    >
+      {run.goingBack ? "going back in line" : "stopping"}
+      {since >= 1000 && ` ${duration(since)}`}
+    </ToneBadge>
+  )
+}
+
 export function RequeuedBadge({ times }: { times: number }) {
   if (!times) return null
   return <ToneBadge>requeued{times > 1 && ` ×${times}`}</ToneBadge>

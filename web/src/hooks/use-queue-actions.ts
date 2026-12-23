@@ -1,12 +1,15 @@
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import { errorText, post } from "@/lib/api"
 import { E2E_STEP, inOrder, runKey, sameRun } from "@/lib/runs"
 import type { QueueState, RunRef, SuiteGroup } from "@/lib/types"
 
-/** A stopped runner needs a moment to exit; its buttons stay off that long. */
-const EXIT_MS = 15000
+/** An action that was refused or did not arrive, shown with its run. */
+export interface Problem {
+  what: string
+  why: string
+}
 
 type Patch = (change: (state: QueueState) => QueueState) => void
 
@@ -43,44 +46,65 @@ function withSkips<T extends Skippable>(
 
 function createActions(
   patch: Patch,
-  setBusy: (run: RunRef, busy: boolean) => void
+  setBusy: (run: RunRef, busy: boolean) => void,
+  setProblem: (run: RunRef, problem: Problem | null) => void
 ) {
-  const send = async (path: string, body: object, failure: string) => {
+  /**
+   * about is the run it is for: a failure stays with it until it is dealt
+   * with. Without one it is a passing message.
+   */
+  const send = async (
+    path: string,
+    body: object,
+    failure: string,
+    about?: RunRef
+  ) => {
+    if (about) setProblem(about, null)
     try {
       await post(path, body)
       return true
     } catch (error) {
-      toast.error(failure, { description: errorText(error), duration: 10000 })
+      const why = errorText(error)
+      if (about) setProblem(about, { what: failure, why })
+      else toast.error(failure, { description: why, duration: 10000 })
       return false
     }
   }
 
-  const sendAndWaitForExit = async (
+  /** Asks for a stop, and shows the run as stopping until the next poll does. */
+  const askToStop = async (
     path: string,
     run: RunRef,
-    failure: string
+    failure: string,
+    goingBack: boolean
   ) => {
     setBusy(run, true)
-    const sent = await send(path, ref(run), failure)
-    if (sent) setTimeout(() => setBusy(run, false), EXIT_MS)
-    else setBusy(run, false)
+    if (await send(path, ref(run), failure, run))
+      patch((s) => ({
+        ...s,
+        running: s.running.map((r) =>
+          sameRun(r, run) ? { ...r, stopAskedAt: Date.now(), goingBack } : r
+        ),
+      }))
+    setBusy(run, false)
   }
 
   return {
     stop: (run: RunRef) =>
-      sendAndWaitForExit("/api/runs/stop", run, `Could not stop ${run.name}`),
+      askToStop("/api/runs/stop", run, `Could not stop ${run.name}`, false),
 
     requeue: (run: RunRef) =>
-      sendAndWaitForExit(
+      askToStop(
         "/api/runs/requeue",
         run,
-        `Could not requeue ${run.name}`
+        `Could not requeue ${run.name}`,
+        true
       ),
 
     skipChecks: async (run: RunRef) => {
       setBusy(run, true)
       const failure = `Could not skip ${run.name}'s checks`
-      await send("/api/runs/skip-checks", ref(run), failure)
+      await send("/api/runs/skip-checks", ref(run), failure, run)
       setBusy(run, false)
     },
 
@@ -93,14 +117,14 @@ function createActions(
     skipE2E: async (run: RunRef, undo: boolean) => {
       const body = { ...ref(run), step: E2E_STEP, ...(undo && { undo }) }
       const failure = `Could not ${undo ? "run" : "skip"} e2e`
-      if (await send("/api/runs/skip", body, failure))
+      if (await send("/api/runs/skip", body, failure, run))
         patch((s) => withRun(s, run, (r) => withSkips(r, [E2E_STEP], undo)))
     },
 
     skipGroup: async (run: RunRef, { group, steps, undo }: SuiteGroup) => {
       const body = { ...ref(run), steps, ...(undo && { undo }) }
       const failure = `Could not ${undo ? "run" : "skip"} ${group} e2e`
-      if (!(await send("/api/runs/skip", body, failure))) return
+      if (!(await send("/api/runs/skip", body, failure, run))) return
       // The next poll says what is left to skip, and the badge.
       patch((s) =>
         withRun(s, run, (r) => ({
@@ -113,7 +137,7 @@ function createActions(
     pause: async (run: RunRef, resume: boolean) => {
       const body = { ...ref(run), ...(resume && { resume }) }
       const failure = `Could not ${resume ? "resume" : "pause"} ${run.name}`
-      if (!(await send("/api/runs/pause", body, failure))) return
+      if (!(await send("/api/runs/pause", body, failure, run))) return
       const pausedAt = resume ? 0 : Date.now()
       patch((s) => ({
         ...s,
@@ -126,7 +150,7 @@ function createActions(
     setTarget: async (run: RunRef, target: string) => {
       const body = { ...ref(run), target }
       const failure = `Could not change the target of ${run.name}`
-      if (!(await send("/api/runs/target", body, failure))) return
+      if (!(await send("/api/runs/target", body, failure, run))) return
       patch((s) => ({
         ...s,
         waiting: s.waiting.map((w) => (sameRun(w, run) ? { ...w, target } : w)),
@@ -144,13 +168,14 @@ function createActions(
       await send(
         "/api/runs/swap",
         { running: ref(running), waiting: ref(waiting) },
-        `Could not swap ${waiting.name} with ${running.name}`
+        `Could not swap ${waiting.name} with ${running.name}`,
+        waiting
       )
     },
 
     removeAbandoned: async (run: RunRef) => {
       const failure = `Could not remove ${run.name}`
-      if (await send("/api/abandoned/remove", ref(run), failure))
+      if (await send("/api/abandoned/remove", ref(run), failure, run))
         patch((s) => ({
           ...s,
           abandoned: s.abandoned.filter((r) => !sameRun(r, run)),
@@ -163,18 +188,35 @@ export type QueueActions = ReturnType<typeof createActions>
 
 export function useQueueActions(patch: Patch) {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
+  const [problems, setProblems] = useState<ReadonlyMap<string, Problem>>(
+    new Map()
+  )
+
+  const setProblem = useCallback(
+    (run: RunRef, problem: Problem | null) =>
+      setProblems((last) => {
+        const next = new Map(last)
+        if (problem) next.set(runKey(run), problem)
+        else next.delete(runKey(run))
+        return next
+      }),
+    []
+  )
 
   const actions = useMemo(
     () =>
-      createActions(patch, (run, on) =>
-        setBusy((last) => {
-          const next = new Set(last)
-          if (on) next.add(runKey(run))
-          else next.delete(runKey(run))
-          return next
-        })
+      createActions(
+        patch,
+        (run, on) =>
+          setBusy((last) => {
+            const next = new Set(last)
+            if (on) next.add(runKey(run))
+            else next.delete(runKey(run))
+            return next
+          }),
+        setProblem
       ),
-    [patch]
+    [patch, setProblem]
   )
-  return { actions, busy }
+  return { actions, busy, problems, setProblem }
 }

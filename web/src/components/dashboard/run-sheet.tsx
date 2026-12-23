@@ -4,6 +4,7 @@ import {
   AbandonedSummary,
   FinishedSummary,
 } from "@/components/dashboard/ended-summary"
+import { RunProblem } from "@/components/dashboard/run-problem"
 import { RunTabs } from "@/components/dashboard/run-tabs"
 import { RunningSummary } from "@/components/dashboard/running-summary"
 import { WaitingDetails } from "@/components/dashboard/waiting-details"
@@ -52,6 +53,11 @@ export function RunSheet({
       }
       description={about.join(" · ") || "No branch or subject yet"}
     >
+      {selection && !selection.finishedId && (
+        <div className="px-4 empty:hidden">
+          <RunProblem run={selection} />
+        </div>
+      )}
       {found ? (
         <Body key={selection.finishedId ?? runKey(selection)} found={found} />
       ) : (

@@ -22,6 +22,11 @@ type RunControl struct {
 	RequeueHeld bool `json:"requeueHeld,omitempty"`
 	// Skip names steps the run's pre-commit check should skip.
 	Skip []string `json:"skip,omitempty"`
+	// StopAt, when above zero, is when someone asked the run to stop (Unix
+	// milliseconds), and StopBy from where (Options.Source). With RequeueAt it
+	// goes back in line instead of ending.
+	StopAt int64  `json:"stopAt,omitempty"`
+	StopBy string `json:"stopBy,omitempty"`
 	// Target is where the run's checks should run: TargetLocal or a
 	// remote worker's name. Empty leaves the choice to the hook.
 	Target string `json:"target,omitempty"`
@@ -147,6 +152,7 @@ func (q *Queue) TakeRequeue(ref RunRef) (Requeued, error) {
 	err := q.UpdateControl(ref, func(ctl *RunControl) {
 		asked = Requeued{Position: ctl.RequeueAt, Hold: ctl.RequeueHeld}
 		ctl.RequeueAt, ctl.RequeueHeld = 0, false
+		ctl.StopAt, ctl.StopBy = 0, ""
 		// It was about the attempt that ends here.
 		ctl.EndSuites = ""
 	})

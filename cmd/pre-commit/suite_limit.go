@@ -137,18 +137,21 @@ const timeoutTail = 40
 // writeFailedSuiteReport writes a failed suite's report with the reason first,
 // above the raw output. The findings of one that ran out of time are that and
 // the end of its output: lines with "error" in them, as a build has by the
-// thousand, are not why it failed.
+// thousand, are not why it failed. Those of an e2e suite are what e2eFindings
+// picks.
 func writeFailedSuiteReport(subdir, folder, title, output string, err error) {
 	if reportDir == "" {
 		return
 	}
 	full, _ := runReportContent(title, folder, fmt.Sprintf("%v\n\n%s", err, output), true)
-	body, count := extractErrorLines(output)
+	pick := extractErrorLines
+	if subdir == "e2e" {
+		pick = e2eFindings
+	}
+	body, count := pick(output)
 	var timeout *errSuiteTimeout
 	if errors.As(err, &timeout) {
-		lines := strings.Split(strings.TrimRight(output, "\n"), "\n")
-		lines = lines[max(0, len(lines)-timeoutTail):]
-		body, count = "The end of its output:\n\n"+strings.Join(lines, "\n")+"\n", 1
+		body, count = outputEnd(strings.Split(strings.TrimRight(output, "\n"), "\n")), 1
 	}
 	findings := findingsDoc(title, folder, max(count, 1), fmt.Sprintf("%v\n\n%s", err, body))
 	_ = writeDualReport(reportDir, subdir, folder, findings, full)

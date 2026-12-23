@@ -724,7 +724,10 @@ inspectable. Reports are organized by check type, and each report is a pair:
 - `findings.txt` — written **only on failure**: just the blocking, actionable
   items. For lint/typecheck the surviving findings with the raw tool dump and
   filtered-out noise stripped; for SRP the blocking errors only; for
-  command-based checks (native build, bundle, convex) the error/failure lines.
+  command-based checks (native build, bundle, convex) the error/failure lines;
+  for an e2e suite the tests that failed (Playwright and Maestro), or else the
+  build that did, or else the end of its output. Its build's warnings are only in
+  the full report, and flaky tests that passed in the end do not count.
 
 Checks with a per-app dimension nest the pair under `<app>/`; aggregate checks
 write it flat:
