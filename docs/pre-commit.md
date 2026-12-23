@@ -990,6 +990,12 @@ in `e2eConfig`:
   most the suite can take. A suite that sets it must create the file, or it is
   ended when the build limit is up. Without the setting, `timeoutSeconds` covers
   the build too.
+- **Git.** A suite does not get the variables with which git ties a hook to the
+  commit's repository and index (`git rev-parse --local-env-vars`). In the
+  repository's folder git finds both by itself; elsewhere, as when `pod install`
+  downloads a library, it must not write to them. As a last check, pre-commit
+  refuses the commit when, after the checks, files are gone from the index that
+  are still on disk, or files are staged that are not.
 - **Reports.** `<reportDir>/e2e/<suite>/fullreport.txt`, plus `findings.txt`
   when the suite fails.
 - **Artifacts.** When a suite fails, each `artifacts` path (a file or folder

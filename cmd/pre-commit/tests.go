@@ -38,12 +38,7 @@ func runStepCapturedWithEnv(step string, env map[string]string, name string, arg
 		if errors.Is(cmd.Err, exec.ErrDot) {
 			cmd.Err = nil
 		}
-		if len(env) > 0 {
-			cmd.Env = os.Environ()
-			for key, value := range env {
-				cmd.Env = append(cmd.Env, key+"="+value)
-			}
-		}
+		cmd.Env = suiteEnviron(env)
 		return steps.runCaptured(step, cmd)
 	})
 }
