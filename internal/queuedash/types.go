@@ -184,7 +184,12 @@ type Run struct {
 	// HasE2E is whether an unfinished run's pre-commit config has e2e suites
 	// (features.e2e), the runs the Skip e2e toggle is for.
 	HasE2E bool `json:"hasE2E,omitempty"`
-	// Plan is what a running run's own config says it will do; nil when
+	// E2ESuites are the e2e suites that apply to the run. A finished run keeps
+	// them, so that what it skipped can still be told.
+	E2ESuites []E2ESuite `json:"e2eSuites,omitempty"`
+	// suitesInLog are the e2e suites its log says run.
+	suitesInLog []string
+	// Plan is what an unfinished run's own config says it will do; nil when
 	// that cannot be read.
 	Plan *StepPlan `json:"-"`
 	// slotHolders is ParsedLog.SlotHolders, for the steps still to come.
@@ -326,12 +331,16 @@ type RunningView struct {
 	Pending   []PendingStep `json:"pending"`
 	// SkipReach is whether a skip or a pause asked now reaches its checks.
 	SkipReach SkipReach `json:"skipReach"`
+	E2ESkip   *E2ESkip  `json:"e2eSkip,omitempty"`
+	// SuiteGroups are the groups of suites the page has a skip button for.
+	SuiteGroups []SuiteGroupAction `json:"suiteGroups,omitempty"`
 }
 
 // RecentView is a finished run with its test mode.
 type RecentView struct {
 	Run
 	TestMode *TestMode `json:"testMode"`
+	E2ESkip  *E2ESkip  `json:"e2eSkip,omitempty"`
 }
 
 // QueueSlot is one held slot, from the queue state.
@@ -386,6 +395,9 @@ type WaitingView struct {
 	Target string `json:"target,omitempty"`
 	// HasE2E is whether the run's pre-commit config has e2e suites.
 	HasE2E bool `json:"hasE2E,omitempty"`
+	// E2ESkip and SuiteGroups are as in RunningView.
+	E2ESkip     *E2ESkip           `json:"e2eSkip,omitempty"`
+	SuiteGroups []SuiteGroupAction `json:"suiteGroups,omitempty"`
 	// Scheduled is whether the run can be sent to a target; the page offers
 	// the target menu only then (or to clear a pin already set).
 	Scheduled bool `json:"scheduled,omitempty"`

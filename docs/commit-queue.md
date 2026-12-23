@@ -132,6 +132,18 @@ commit-queue resume issue-12          # let it go on from where it stopped
   `[run-commit] skipping on request: End-to-end tests`, and the dashboard
   marks the run **e2e skipped**, in the history too.
 
+  The mark names what is skipped: **portal e2e skipped** for one suite,
+  **mobile e2e skipped** for all suites of a group that apply to the commit, and
+  **e2e skipped** only for all that apply. Its hover text lists the suites, and
+  `commit-queue status` says the same. A suite that had finished does not count
+  as skipped.
+
+  Suites with the same `"group"` in `e2eConfig.suites` get a button of their own,
+  such as **Skip mobile e2e tests**, while one of them is left to skip. It asks the
+  same as the skip button of each suite; on a waiting run it can be taken back. A
+  branch whose config has no `label` or `group` for a suite gets them from the
+  repository's default branch, as last fetched.
+
   A running run gets the toggle too, until its e2e is over. A suite not yet
   started never starts (also one still waiting for the e2e lock). A running
   one gets SIGTERM with everything it started, then SIGKILL after 20s, which

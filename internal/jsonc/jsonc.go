@@ -55,6 +55,11 @@ func ReadFile(path string) ([]byte, error) {
 	return StripComments(data), nil
 }
 
+// UnmarshalBytes strips the comments of JSONC data and unmarshals it into v.
+func UnmarshalBytes(data []byte, v any) error {
+	return json.Unmarshal(StripComments(data), v)
+}
+
 // Unmarshal reads a JSONC file, strips comments, and unmarshals into v.
 func Unmarshal(path string, v any) error {
 	data, err := ReadFile(path)

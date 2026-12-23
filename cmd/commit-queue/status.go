@@ -28,14 +28,16 @@ func whereReader(q *commitqueue.Queue) whereLookup {
 // recorded nothing runs here (queuedash.AssumedLocal).
 type statusSlot struct {
 	commitqueue.Slot
-	Where *queuedash.Where `json:"where"`
+	Where   *queuedash.Where   `json:"where"`
+	E2ESkip *queuedash.E2ESkip `json:"e2eSkip,omitempty"`
 }
 
 // statusTicket is a waiter and where it ran last time, if it was
 // requeued; null for one that has not run yet.
 type statusTicket struct {
 	commitqueue.Ticket
-	Where *queuedash.Where `json:"where"`
+	Where   *queuedash.Where   `json:"where"`
+	E2ESkip *queuedash.E2ESkip `json:"e2eSkip,omitempty"`
 }
 
 // statusReport is what `commit-queue status` prints, as text or JSON.
@@ -66,6 +68,17 @@ func buildStatusReport(dir string, snap commitqueue.Snapshot, whereOf whereLooku
 	return report
 }
 
+// addE2ESkips adds which e2e suites of each run in the report are skipped.
+func (r *statusReport) addE2ESkips(q *commitqueue.Queue, now time.Time) {
+	runs := queuedash.NewCollector(q, nil, nil)
+	for i, s := range r.Held {
+		r.Held[i].E2ESkip = runs.E2ESkipOf(commitqueue.RepoKey(s.Repo), s.Name, true, now)
+	}
+	for i, t := range r.Waiting {
+		r.Waiting[i].E2ESkip = runs.E2ESkipOf(commitqueue.RepoKey(t.Repo), t.Name, false, now)
+	}
+}
+
 // writeStatusJSON prints the report as indented JSON.
 func writeStatusJSON(out io.Writer, report statusReport) error {
 	enc := json.NewEncoder(out)
@@ -93,12 +106,20 @@ func writeStatusText(out io.Writer, report statusReport, now time.Time) {
 	}
 	say(out, "%d of %d slots held%s · %d waiting · %s\n", local, report.Slots, onWorkers, len(report.Waiting), report.Dir)
 	for _, s := range report.Held {
-		say(out, "  %-6s  %-28s %-24s %s%s\n", slotTag(s.Slot), s.Name, commitqueue.RepoLabel(s.Repo), roundDur(now.Sub(time.Unix(0, s.StartedAt))), whereTag(s.Where))
+		say(out, "  %-6s  %-28s %-24s %s%s%s\n", slotTag(s.Slot), s.Name, commitqueue.RepoLabel(s.Repo), roundDur(now.Sub(time.Unix(0, s.StartedAt))), whereTag(s.Where), skipNote(s.E2ESkip))
 	}
 	for i, t := range report.Waiting {
-		say(out, "  #%-5d %-28s %-24s waiting %s%s%s\n", i+1, t.Name, commitqueue.RepoLabel(t.Repo), roundDur(now.Sub(time.Unix(0, t.Arrived()))), whereTag(t.Where), holdNote(t.Ticket))
+		say(out, "  #%-5d %-28s %-24s waiting %s%s%s%s\n", i+1, t.Name, commitqueue.RepoLabel(t.Repo), roundDur(now.Sub(time.Unix(0, t.Arrived()))), whereTag(t.Where), skipNote(t.E2ESkip), holdNote(t.Ticket))
 	}
 	say(out, "%s%s\n", versionPrefix, report.Version)
+}
+
+// skipNote is " · Android e2e skipped", or empty.
+func skipNote(skip *queuedash.E2ESkip) string {
+	if skip == nil {
+		return ""
+	}
+	return " · " + skip.Text
 }
 
 // holdNote says that a waiter is on hold, and what lets it go on.

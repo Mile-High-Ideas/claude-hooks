@@ -274,3 +274,17 @@ func TestDispatchRejectsBadUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusTextSaysWhichE2EIsSkipped(t *testing.T) {
+	report := buildStatusReport("/state", commitqueue.Snapshot{Slots: 1, Waiting: []commitqueue.Ticket{{Name: "issue-1"}, {Name: "issue-2"}}}, noWhere)
+	report.Waiting[0].E2ESkip = &queuedash.E2ESkip{Text: "Android e2e skipped"}
+	var out bytes.Buffer
+	writeStatusText(&out, report, time.Now())
+	lines := strings.Split(out.String(), "\n")
+	if line := lineWith(lines, "issue-1"); !strings.HasSuffix(line, " · Android e2e skipped") {
+		t.Errorf("line %q does not say what is skipped", line)
+	}
+	if line := lineWith(lines, "issue-2"); strings.Contains(line, "e2e") {
+		t.Errorf("line %q speaks of e2e", line)
+	}
+}

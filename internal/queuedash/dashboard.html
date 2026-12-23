@@ -511,6 +511,9 @@
       .table-wrap {
         overflow-x: auto;
       }
+      .badge.e2e-skipped {
+        white-space: nowrap;
+      }
       .badge {
         display: inline-block;
         padding: 0 7px;
@@ -696,6 +699,7 @@
       }
       button.reports,
       button.skip-e2e,
+      button.skip-group,
       button.pause-run {
         font: inherit;
         font-size: 12.5px;
@@ -707,7 +711,8 @@
         cursor: pointer;
         white-space: nowrap;
       }
-      button.skip-e2e[data-undo='false'] {
+      button.skip-e2e[data-undo='false'],
+      button.skip-group[data-undo='false'] {
         color: var(--warn, var(--accent));
       }
       button.pause-run[data-resume='true'] {
@@ -736,6 +741,7 @@
       }
       button.reports:hover,
       button.skip-e2e:hover,
+      button.skip-group:hover,
       button.pause-run:hover {
         border-color: var(--accent);
       }
@@ -1319,11 +1325,15 @@
         return '<span class="badge warn">skipping checks</span>';
       }
 
-      // "e2e skipped" on a run whose e2e someone asked to skip: no e2e pass
-      // is recorded for its content, so it posts no local-e2e status.
+      // Which e2e suites someone asked to skip: "Android e2e skipped", "mobile
+      // e2e skipped" for a whole group, "e2e skipped" for all that apply. No
+      // e2e pass is recorded for them, so they post no local-e2e status.
       function e2eSkippedBadge(run) {
-        if (!namesE2E(run.skippedOnRequest) && !namesE2E(run.skipRequested)) return '';
-        return ` <span class="badge warn e2e-skipped" title="e2e skipped for this commit: no e2e pass is recorded for its content, so a later commit (the release commit or the merge to main) has to run it.">e2e skipped</span>`;
+        const skip = run.e2eSkip;
+        if (!skip) return '';
+        const which = skip.suites?.length ? `Skipped for this commit: ${skip.suites.join(', ')}.` : 'e2e skipped for this commit.';
+        const title = `${which} No e2e pass is recorded for that, so a later commit (the release commit or the merge to main) has to run it.`;
+        return ` <span class="badge warn e2e-skipped" title="${esc(title)}">${esc(skip.text)}</span>`;
       }
 
       // A run put back in line when nothing else could take its place waits on
@@ -1380,7 +1390,7 @@
       // running run, skip it while that still reaches every e2e suite.
       function skipE2EButton(run, waiting) {
         if (!run.repoKey) return '';
-        const asked = namesE2E(run.skipRequested);
+        const asked = (run.skipRequested ?? []).includes(E2E_STEP);
         // Only a repo whose pre-commit has e2e suites has any to skip; a
         // skip already asked can still be taken back.
         if (!run.hasE2E && !asked) return '';
@@ -1393,6 +1403,28 @@
         return `<button type="button" class="skip-e2e" data-repo-key="${esc(run.repoKey)}"
           data-name="${esc(run.name)}" data-undo="${asked}" title="${esc(title)}"
           aria-label="${asked ? 'Run e2e in' : 'Skip e2e in'} ${esc(run.name)}">${asked ? 'Run e2e' : 'Skip e2e'}</button>`;
+      }
+
+      // A button for each group of suites, such as "Skip mobile e2e tests" for
+      // iOS and Android, while one of them is left to skip. On a waiting run
+      // the group can be taken back, as with Skip e2e.
+      function suiteGroupButtons(run, waiting) {
+        if (!run.repoKey) return '';
+        return (run.suiteGroups ?? [])
+          .map(({ group, steps, names, undo }) => {
+            const label = `${undo ? 'Run' : 'Skip'} ${group} e2e tests`;
+            if (!waiting && !steps.every((step) => skipReaches(run, step))) {
+              return unavailableButton(label, neverReachedReason(run));
+            }
+            const title = undo
+              ? `Run ${names.join(' and ')} after all`
+              : `Skip ${names.join(' and ')}, also if running; everything else goes on. No e2e pass is recorded for them.`;
+            return `<button type="button" class="skip-group" data-repo-key="${esc(run.repoKey)}"
+          data-name="${esc(run.name)}" data-group="${esc(group)}" data-steps="${esc(JSON.stringify(steps))}"
+          data-undo="${Boolean(undo)}" title="${esc(title)}"
+          aria-label="${esc(`${label} in ${run.name}`)}">${esc(label)}</button>`;
+          })
+          .join('');
       }
 
       // Pause freezes a running commit's checks where they are; it keeps
@@ -1439,16 +1471,19 @@
         return `<span class="badge warn skip-asked" title="${esc(`Reaches ${shown} on ${worker} only if the commit started with the skip and its hook forwards COMMIT_QUEUE_SKIP; it cannot be stopped there once running`)}">skip requested (if ${esc(worker)} got it)</span>`;
       }
 
+      function isSkipAsked(run, step) {
+        return (run.skipRequested ?? []).some(
+          (name) => step === name || step.startsWith(`${name} `),
+        );
+      }
+
       function skipControl(run, item, running = false) {
         const step = item.name;
         const shown = shownName(item);
         if (item.finishing) {
           return `<span class="badge warn skip-asked" title="${esc(`${shown} writes files of the repository, so it runs to its end: stopped halfway, it could leave them half written.`)}">finishing, can't be interrupted</span>`;
         }
-        const asked = (run.skipRequested ?? []).some(
-          (name) => step === name || step.startsWith(`${name} `),
-        );
-        if (asked) return skipAskedBadge(run, step, shown, running);
+        if (isSkipAsked(run, step)) return skipAskedBadge(run, step, shown, running);
         if (!run.repoKey) return '';
         if (!skipReaches(run, step)) return '';
         return `<button type="button" class="skip-step" data-repo-key="${esc(run.repoKey)}"
@@ -1494,7 +1529,7 @@
       <i class="dot pending"></i><span class="label cut" title="${esc(reasonText(p))}">${esc(shownName(p))}${slotWaitNote(p)}${reasonNote(p)}</span>
       ${stepWhereMark(run, p.where)}
       ${skipControl(run, p)}
-      <span class="time">${p.typicalMs === null ? '' : '~' + dur(p.typicalMs)}</span></div>`,
+      <span class="time">${p.typicalMs === null || isSkipAsked(run, p.name) ? '' : '~' + dur(p.typicalMs)}</span></div>`,
         );
         const split = run.where?.location === 'remote' ? ' split' : '';
         return `<div class="steps${split}">${items.concat(pending).join('')}</div>`;
@@ -1514,7 +1549,8 @@
           (s) => !s.derived && s.result !== 'running',
         ).length;
         const total =
-          run.steps.filter((s) => !s.derived).length + run.pending.length;
+          run.steps.filter((s) => !s.derived).length +
+          run.pending.filter((p) => !isSkipAsked(run, p.name)).length;
         const pct = total === 0 ? 0 : Math.round((done / total) * 100);
         const failing = run.steps.some((s) => s.result === 'failed');
         return `<div class="card run-card" data-repo-key="${esc(run.repoKey)}" data-name="${esc(run.name)}">
@@ -1535,6 +1571,7 @@
       <span class="card-actions">
         ${reportsButton(run)}
         ${skipE2EButton(run, false)}
+        ${suiteGroupButtons(run, false)}
         ${skipChecksButton(run, state.slots)}
         ${pauseButton(run)}
         ${actionButton(run, 'requeue', 'Back in line', 'Abort this commit and put it back in line at #2; it reruns when served. With nothing else waiting that could take its place, it goes back on hold until you resume it.')}
@@ -1884,6 +1921,7 @@
         aria-label="Move ${esc(w.name)} down" ${i === last ? 'disabled' : ''}>↓</button>
       ${resumeHeldButton(w)}
       ${skipE2EButton(w, true)}
+      ${suiteGroupButtons(w, true)}
       ${skipChecksButton(w)}
       ${targetPicker(w)}
       ${stopButton(w, 'Cancel', 'Take this run out of the line')}
@@ -2184,6 +2222,27 @@
             if (run.repoKey !== repoKey || run.name !== name) continue;
             const others = (run.skipRequested ?? []).filter((step) => step !== E2E_STEP);
             run.skipRequested = undo ? others : [...others, E2E_STEP];
+          }
+          rerender();
+        });
+      });
+
+      document.addEventListener('click', (event) => {
+        const button = event.target.closest('button.skip-group');
+        if (!button || button.disabled) return;
+        button.disabled = true;
+        const { repoKey, name, group } = button.dataset;
+        const steps = JSON.parse(button.dataset.steps);
+        const undo = button.dataset.undo === 'true';
+        const body = { repoKey, name, steps, ...(undo ? { undo: true } : {}) };
+        postAction('/api/runs/skip', body, `Could not ${undo ? 'run' : 'skip'} ${group} e2e`).then(() => {
+          if (stopError || !latest) return;
+          for (const run of [...latest.running, ...latest.waiting]) {
+            if (run.repoKey !== repoKey || run.name !== name) continue;
+            const others = (run.skipRequested ?? []).filter((step) => !steps.includes(step));
+            run.skipRequested = undo ? others : [...others, ...steps];
+            // The next poll says what is left to skip, and the badge.
+            run.suiteGroups = (run.suiteGroups ?? []).filter((g) => g.group !== group);
           }
           rerender();
         });

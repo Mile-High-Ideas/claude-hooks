@@ -42,6 +42,7 @@ type planSuites struct {
 type planSuite struct {
 	Name   string   `json:"name"`
 	Label  string   `json:"label"`
+	Group  string   `json:"group"`
 	Paths  []string `json:"paths"`
 	Ignore []string `json:"ignore"`
 	OS     []string `json:"os"`
