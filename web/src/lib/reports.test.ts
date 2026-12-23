@@ -19,6 +19,8 @@ function listing(...groups: ReportGroup[]): ReportListing {
 
 const all = listing(
   group("e2e/mobile"),
+  group("go-lint"),
+  group("go-tests"),
   group("lint/portal", true),
   group("next-link"),
   group("test-files")
@@ -29,6 +31,8 @@ it.each([
   ["Lint portal", "lint/portal", true],
   ["Lint", "lint", true],
   ["Next link check", "next-link", false],
+  ["Go linting", "go-lint", false],
+  ["Go tests", "go-tests", false],
   ["Test files", "test-files", false],
 ])("finds the report of %s", (step, folder, findings) => {
   expect(stepReport(all, step)).toEqual({ folder, findings })

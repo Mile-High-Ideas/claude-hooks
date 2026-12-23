@@ -32,5 +32,8 @@ bin/*
 .DS_Store
 Thumbs.db
 
+# What each commit's checks said (.githooks/pre-commit)
+/analysis-reports/
+
 # The dashboard page built into release binaries (just web-embed)
 /internal/queuedash/page/dist/

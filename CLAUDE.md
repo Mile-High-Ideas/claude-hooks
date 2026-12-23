@@ -31,7 +31,8 @@ Go programs for Claude Code hooks and pre-commit checks, one per folder in `cmd/
 - The dashboard page and server are built apart, so either can be older than the other. A field the page newly reads from the API must be allowed to be missing.
 - `web/src/lib/types.ts` mirrors the JSON of `internal/queuedash`. Change them together.
 - In `web/`, use shadcn components before custom markup, and sheets rather than dialogs. Text is cut off only by `CutText`, which shows the whole of it on hover and focus.
-- A commit runs the Go tests here and on a Linux worker, and waits for a free worker slot. `CLAUDE_HOOKS_LINUX_TESTS=skip` leaves the Linux run to CI.
+- What a commit's checks said is in `analysis-reports/<branch>_<stamp>/`; a failed one also has a `findings.txt`.
+- A commit runs the Go tests on this machine only. A pull request also runs them on Linux, so look at its checks for what fails only there.
 
 ## Releases
 
