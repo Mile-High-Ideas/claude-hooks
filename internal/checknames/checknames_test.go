@@ -15,6 +15,22 @@ func TestAllNamesAreUnique(t *testing.T) {
 	}
 }
 
+func TestStepWritesFiles(t *testing.T) {
+	known := ByKey()
+	for key := range WritesFiles {
+		if known[key] == "" {
+			t.Errorf("no check has the key %q", key)
+		} else if !StepWritesFiles(known[key]) {
+			t.Errorf("StepWritesFiles(%q) = false", known[key])
+		}
+	}
+	for _, step := range []string{"Lint", "Tests portal", "no such step"} {
+		if StepWritesFiles(step) {
+			t.Errorf("StepWritesFiles(%q) = true", step)
+		}
+	}
+}
+
 func TestPathsMatch(t *testing.T) {
 	paths := []string{"apps/portal/", "packages/ui", "bun.lockb"}
 	tests := map[string]bool{

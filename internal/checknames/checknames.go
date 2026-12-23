@@ -55,6 +55,26 @@ var All = []Check{
 	{"e2e", EndToEnd},
 }
 
+// WritesFiles holds the features keys of the checks that change files of the
+// repository. One that has started finishes, whatever is skipped: ended
+// halfway, it would leave them half written.
+var WritesFiles = map[string]bool{
+	"lintStaged":       true,
+	"tiersGen":         true,
+	"linguiExtract":    true,
+	"convexValidation": true,
+}
+
+// StepWritesFiles reports whether step is a check that WritesFiles.
+func StepWritesFiles(step string) bool {
+	for _, check := range All {
+		if check.Name == step {
+			return WritesFiles[check.Key]
+		}
+	}
+	return false
+}
+
 // ByKey maps each features key to its step name.
 func ByKey() map[string]string {
 	names := make(map[string]string, len(All))

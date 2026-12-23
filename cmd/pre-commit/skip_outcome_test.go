@@ -249,7 +249,7 @@ func TestAnAbandonedCheckReportsNothing(t *testing.T) {
 	withoutReport := map[string]bool{"Maestro validation": true}
 	beforeTheChecks := map[string]bool{"changelog": true, "lintStaged": true, "tiersGen": true, "linguiExtract": true}
 	for _, check := range checknames.All {
-		if writesFiles[check.Key] || hasOwnSteps[check.Key] || beforeTheChecks[check.Key] || withoutReport[check.Name] {
+		if checknames.WritesFiles[check.Key] || hasOwnSteps[check.Key] || beforeTheChecks[check.Key] || withoutReport[check.Name] {
 			continue
 		}
 		if len(folders[check.Name]) == 0 {

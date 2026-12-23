@@ -296,6 +296,9 @@ type LiveStep struct {
 	RunStep
 	ElapsedMs *int64   `json:"elapsedMs"`
 	TypicalMs *float64 `json:"typicalMs"`
+	// Finishing is whether the step was asked to be skipped but runs to its
+	// end, because it writes files.
+	Finishing bool `json:"finishing,omitempty"`
 }
 
 // PendingStep is a step a running run has not started, by name.

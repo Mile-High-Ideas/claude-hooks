@@ -6,13 +6,9 @@ import (
 	"os/exec"
 	"slices"
 	"time"
-)
 
-// writesFiles are the checks that finish once they run, whatever is skipped:
-// they change files of the repository, and one ended halfway would leave them
-// half written. The steps before the checks (Formatting, Tiers gen, Lingui
-// extract) do too, and nothing ends those either.
-var writesFiles = map[string]bool{"convexValidation": true}
+	"github.com/milehighideas/claude-hooks/internal/checknames"
+)
 
 // hasOwnSteps are the checks made of steps that each see to their own skip.
 var hasOwnSteps = map[string]bool{
@@ -53,7 +49,7 @@ var reportFolders = map[string]string{
 // before the skip reached it keeps its failed line.
 func runCheck(w io.Writer, name, key string, fn func() error) error {
 	run := runEndableStep
-	if writesFiles[key] || hasOwnSteps[key] {
+	if checknames.WritesFiles[key] || hasOwnSteps[key] {
 		run = runStep
 	}
 	err := run(w, name, fn)
