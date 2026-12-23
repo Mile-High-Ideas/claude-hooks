@@ -11,7 +11,7 @@ import (
 
 func TestSlotWorkerReadsTheRunsWhereFile(t *testing.T) {
 	state := t.TempDir()
-	repo := "/repos/camcoapp/.git"
+	repo := "/repos/acme-app/.git"
 	runs := filepath.Join(state, "runs", commitqueue.RepoKey(repo))
 	if err := os.MkdirAll(runs, 0o755); err != nil {
 		t.Fatal(err)

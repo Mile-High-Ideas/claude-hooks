@@ -84,12 +84,12 @@ func TestMatchTarget(t *testing.T) {
 		{
 			Include: []string{"apps/mobile/src/", "apps/mobile/components/", "apps/mobile/app/"},
 			Exclude: []string{"apps/mobile/src/locales/"},
-			Command: []string{"bun", "--filter", "@dashtag/mobile", "lingui:extract"},
+			Command: []string{"bun", "--filter", "@acme/mobile", "lingui:extract"},
 		},
 		{
 			Include: []string{"packages/i18n-strings/src/"},
 			Exclude: []string{"packages/i18n-strings/src/locales/"},
-			Command: []string{"bun", "--filter", "@dashtag/i18n-strings", "lingui:extract"},
+			Command: []string{"bun", "--filter", "@acme/i18n-strings", "lingui:extract"},
 		},
 	}
 
@@ -98,10 +98,10 @@ func TestMatchTarget(t *testing.T) {
 		relPath string
 		wantPkg string // "" means no match
 	}{
-		{"mobile component matches", "apps/mobile/components/more/MoreMenu.tsx", "@dashtag/mobile"},
-		{"mobile src matches", "apps/mobile/src/i18n/index.ts", "@dashtag/mobile"},
+		{"mobile component matches", "apps/mobile/components/more/MoreMenu.tsx", "@acme/mobile"},
+		{"mobile src matches", "apps/mobile/src/i18n/index.ts", "@acme/mobile"},
 		{"mobile locales excluded", "apps/mobile/src/locales/en/messages.po", ""},
-		{"i18n-strings src matches", "packages/i18n-strings/src/common.ts", "@dashtag/i18n-strings"},
+		{"i18n-strings src matches", "packages/i18n-strings/src/common.ts", "@acme/i18n-strings"},
 		{"i18n-strings locales excluded", "packages/i18n-strings/src/locales/en.ts", ""},
 		{"unrelated path no match", "apps/story/components/Foo.tsx", ""},
 	}

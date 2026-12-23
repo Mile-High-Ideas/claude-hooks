@@ -519,8 +519,8 @@ func TestBuildDashboardStateWaitingCarriesScheduled(t *testing.T) {
 	state := BuildDashboardState(StateInput{
 		NowMs: 100_000,
 		Tickets: []QueueTicket{
-			{ID: "1", Name: "opted-in", RepoKey: "camcoapp-1", Repo: "camcoapp", QueuedAt: 10_000, Scheduled: true},
-			{ID: "2", Name: "not-opted-in", RepoKey: "upc-me-1", Repo: "upc-me", QueuedAt: 20_000},
+			{ID: "1", Name: "opted-in", RepoKey: "acme-app-1", Repo: "acme-app", QueuedAt: 10_000, Scheduled: true},
+			{ID: "2", Name: "not-opted-in", RepoKey: "other-app-1", Repo: "other-app", QueuedAt: 20_000},
 		},
 	})
 	got := map[string]bool{}

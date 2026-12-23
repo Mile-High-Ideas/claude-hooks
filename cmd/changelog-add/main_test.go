@@ -263,8 +263,8 @@ func TestSanitizeFilename(t *testing.T) {
 func TestResolveApp(t *testing.T) {
 	apps := map[string]AppConfig{
 		"native":  {Path: "apps/native", Filter: "native"},
-		"web":     {Path: "apps/web", Filter: "@upc-me/web"},
-		"backend": {Path: "packages/backend", Filter: "@upc-me/backend"},
+		"web":     {Path: "apps/web", Filter: "@acme/web"},
+		"backend": {Path: "packages/backend", Filter: "@acme/backend"},
 	}
 
 	tests := []struct {

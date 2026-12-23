@@ -13,7 +13,7 @@ import (
 // MockCheckConfig configures which modules should use __mocks__/ instead of inline jest.mock
 type MockCheckConfig struct {
 	// ForbiddenMocks lists modules that have __mocks__/ files and should NOT be mocked inline
-	// e.g., ["expo-router", "@/lib/sentry", "@dashtag/mobile-ui"]
+	// e.g., ["expo-router", "@/lib/sentry", "@acme/mobile-ui"]
 	ForbiddenMocks []string `json:"forbiddenMocks"`
 	// AllowedFiles lists files that are allowed to have inline mocks (e.g., the __mocks__/ files themselves)
 	AllowedFiles []string `json:"allowedFiles"`

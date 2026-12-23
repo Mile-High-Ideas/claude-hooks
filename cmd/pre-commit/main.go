@@ -1143,7 +1143,7 @@ func synthAppFromPackageJSON(dir, relPath string) (synthResult, bool) {
 		return synthResult{}, false
 	}
 
-	// Derive a short name from the package name (e.g., "@dashtag/types" → "types")
+	// Derive a short name from the package name (e.g., "@acme/types" → "types")
 	shortName := pkg.Name
 	if idx := strings.LastIndex(shortName, "/"); idx >= 0 {
 		shortName = shortName[idx+1:]

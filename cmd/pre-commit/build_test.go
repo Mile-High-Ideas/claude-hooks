@@ -18,7 +18,7 @@ func TestCheckBuild(t *testing.T) {
 			name:   "empty apps list skips build",
 			config: BuildConfig{Apps: []string{}},
 			apps: map[string]AppConfig{
-				"web": {Path: "apps/web", Filter: "@upc-me/web"},
+				"web": {Path: "apps/web", Filter: "@acme/web"},
 			},
 			wantErr: false,
 		},
@@ -26,7 +26,7 @@ func TestCheckBuild(t *testing.T) {
 			name:   "nil apps list skips build",
 			config: BuildConfig{Apps: nil},
 			apps: map[string]AppConfig{
-				"web": {Path: "apps/web", Filter: "@upc-me/web"},
+				"web": {Path: "apps/web", Filter: "@acme/web"},
 			},
 			wantErr: false,
 		},
@@ -34,7 +34,7 @@ func TestCheckBuild(t *testing.T) {
 			name:   "app not found in config",
 			config: BuildConfig{Apps: []string{"mobile"}},
 			apps: map[string]AppConfig{
-				"web": {Path: "apps/web", Filter: "@upc-me/web"},
+				"web": {Path: "apps/web", Filter: "@acme/web"},
 			},
 			wantErr:     true,
 			errContains: "app \"mobile\" not found",
@@ -65,7 +65,7 @@ func TestCheckBuild(t *testing.T) {
 func TestCheckBuildSuccess(t *testing.T) {
 	config := BuildConfig{Apps: []string{"web"}}
 	apps := map[string]AppConfig{
-		"web": {Path: "apps/web", Filter: "@upc-me/web"},
+		"web": {Path: "apps/web", Filter: "@acme/web"},
 	}
 
 	buildCalled := false
@@ -88,7 +88,7 @@ func TestCheckBuildSuccess(t *testing.T) {
 func TestCheckBuildFailure(t *testing.T) {
 	config := BuildConfig{Apps: []string{"web"}}
 	apps := map[string]AppConfig{
-		"web": {Path: "apps/web", Filter: "@upc-me/web"},
+		"web": {Path: "apps/web", Filter: "@acme/web"},
 	}
 
 	err := checkBuildWithRunner(config, apps, func(dir string) error {

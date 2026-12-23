@@ -14,7 +14,7 @@ func TestHasE2E(t *testing.T) {
 	}{
 		{"e2e on", `{ "features": { "e2e": true } }`, true},
 		{"comments allowed", "{\n  // checks\n  \"features\": { \"lint\": true, \"e2e\": true }\n}", true},
-		// A repo with lint and typecheck but no e2e suites, as upc-me is.
+		// A repo with lint and typecheck but no e2e suites.
 		{"no e2e feature", `{ "features": { "lint": true, "typecheck": true }, "ignore": ["e2e/"] }`, false},
 		{"e2e off", `{ "features": { "e2e": false } }`, false},
 		{"no config", "", false},

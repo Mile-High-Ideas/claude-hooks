@@ -64,12 +64,12 @@ func TestPendingStepsFollowTheRunsConfig(t *testing.T) {
 		}())
 	}
 	history := []Run{
-		past("other", "upc-me", "Go tests", "Typecheck"),
-		past("before", "camcoapp", "Changelog", "Lint", "Lint portal", "Repo's own step", "Tests", "Tests web", "End-to-end tests", "End-to-end tests portal"),
+		past("other", "other-app", "Go tests", "Typecheck"),
+		past("before", "acme-app", "Changelog", "Lint", "Lint portal", "Repo's own step", "Tests", "Tests web", "End-to-end tests", "End-to-end tests portal"),
 	}
 	backend := stagedFiles{files: []string{"packages/backend/a.ts"}, known: true}
 	run := stateRun("now", StateRunning, func(r *Run) {
-		r.RepoKey = "camcoapp"
+		r.RepoKey = "acme-app"
 		r.Plan = planFor(t, planTestConfig, backend, false)
 	}, []stateStep{{name: "Changelog", result: StepPassed, start: qdI64(1)}})
 

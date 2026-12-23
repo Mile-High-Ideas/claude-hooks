@@ -20,7 +20,7 @@ import (
 )
 
 // The run log keeps the line formats of the shell queue it replaces
-// (scripts/agent-commit/run-commit.sh in projectparabellum.com), so one
+// (scripts/agent-commit/run-commit.sh in a consuming repo), so one
 // parser reads old and new logs:
 //
 //	[run-commit] queued at <unix> pid <pid> on <branch> in <worktree>

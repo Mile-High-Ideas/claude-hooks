@@ -1,0 +1,3 @@
+kind: Changed
+body: Examples in the docs, comments and convex-gen's missing org error now use neutral names instead of private repository names. No check behaves differently.
+time: 2026-12-23T07:37:46.205564-07:00

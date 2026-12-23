@@ -200,7 +200,7 @@ class A {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			a := Analyze(tt.code, "apps/dashtag-maps-ios/App/Test.swift", tt.lang)
+			a := Analyze(tt.code, "apps/acme-maps-ios/App/Test.swift", tt.lang)
 			got := ruleIDs(RunDetectors(a, a.FilePath, tt.opts))
 			for _, rule := range []string{"fileSize", "typeBodyLength", "functionBodyLength", "oneTypePerFile"} {
 				if got[rule] != tt.want[rule] {

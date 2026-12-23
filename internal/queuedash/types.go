@@ -2,7 +2,7 @@
 // queue dashboard: runs with absolute step timings, bottleneck statistics,
 // and the JSON the dashboard page polls.
 //
-// It is a port of projectparabellum.com's scripts/agent-commit/dashboard
+// It is a port of a consuming repo's scripts/agent-commit/dashboard
 // (JavaScript). JSON field names match that version, so the page reads
 // either. Times are Unix milliseconds; nil marshals as JSON null.
 package queuedash

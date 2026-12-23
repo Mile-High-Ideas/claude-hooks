@@ -161,7 +161,7 @@ func TestSkipEnvRoundTrips(t *testing.T) {
 	}
 }
 
-// A repo whose pre-commit has no e2e suites (upc-me's lint/typecheck-only
+// A repo whose pre-commit has no e2e suites (a lint/typecheck-only
 // setup): --skip-e2e changes nothing but the note in the log, and the
 // commit goes through as usual.
 func TestRunSkipE2EInARepoWithoutE2E(t *testing.T) {

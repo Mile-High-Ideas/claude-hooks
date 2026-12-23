@@ -78,7 +78,7 @@ This tool is designed to be used as part of the claude-hooks system. You can inv
 
 #### `org` (required)
 
-- Organization name (e.g., `"@dashtag"`)
+- Organization name (e.g., `"@acme"`)
 - Used for import path generation with package-style imports
 
 #### `convex` object
@@ -451,7 +451,7 @@ convex-gen
 
 ### Org is required
 
-**Error:** `org is required (e.g., "@dashtag")`
+**Error:** `org is required (e.g., "@acme")`
 
 **Solution:** Add an `org` field to your config file.
 

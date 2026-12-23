@@ -341,7 +341,7 @@ func TestBuildRunCarriesTheRepo(t *testing.T) {
 		wantID  string
 	}{
 		{"per-repo shell queue", "", "", "issue-1019@1791992400000"},
-		{"machine-wide Go queue", "a1b2c3", "upc-me", "a1b2c3/issue-1019@1791992400000"},
+		{"machine-wide Go queue", "a1b2c3", "other-app", "a1b2c3/issue-1019@1791992400000"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

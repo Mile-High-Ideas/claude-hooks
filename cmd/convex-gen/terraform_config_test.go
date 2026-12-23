@@ -7,7 +7,7 @@ import (
 )
 
 func TestTerraformConfigDefaults(t *testing.T) {
-	c := &Config{Org: "@dashtag"}
+	c := &Config{Org: "@acme"}
 	c.Convex.Path = "." // exists, passes validation
 	applyConfigDefaults(c)
 	if got := c.GetTerraformConfigPath(); got != "convex-terraform-gen.json" {
@@ -16,7 +16,7 @@ func TestTerraformConfigDefaults(t *testing.T) {
 }
 
 func TestTerraformGeneratorOffByDefault(t *testing.T) {
-	c := &Config{Org: "@dashtag"}
+	c := &Config{Org: "@acme"}
 	c.Convex.Path = "."
 	applyConfigDefaults(c)
 	if c.Generators.Terraform {

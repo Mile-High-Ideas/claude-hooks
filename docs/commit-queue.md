@@ -239,7 +239,7 @@ early in the run:
 - `label`: what the dashboard and `status` show, such as `Tower` or `Local`
   (falls back to the location when empty)
 - `reason`: why the hook chose it, such as `auto: tower-ci unreachable` or
-  `forced: CAMCO_PRECOMMIT=remote`
+  `forced: PRECOMMIT_MODE=remote`
 - `macChecks` (optional): in a remote run, the checks that still ran on this
   machine, named exactly as the run log's step lines name them (`✅ Changelog
   (21:09:20, 0ms)` is `Changelog`). Every other check of a remote run ran on

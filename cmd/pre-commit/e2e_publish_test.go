@@ -41,8 +41,8 @@ func TestParsePrePushInput(t *testing.T) {
 
 func TestGithubRepo(t *testing.T) {
 	tests := []struct{ url, want string }{
-		{"https://github.com/Mile-High-Ideas/camconow-portal.git", "Mile-High-Ideas/camconow-portal"},
-		{"https://github.com/Mile-High-Ideas/camconow-portal", "Mile-High-Ideas/camconow-portal"},
+		{"https://github.com/acme/web-portal.git", "acme/web-portal"},
+		{"https://github.com/acme/web-portal", "acme/web-portal"},
 		{"git@github.com:Mile-High-Ideas/claude-hooks.git", "Mile-High-Ideas/claude-hooks"},
 		{"ssh://git@github.com/Mile-High-Ideas/claude-hooks.git", "Mile-High-Ideas/claude-hooks"},
 		{"https://gitlab.com/someone/repo.git", ""},
