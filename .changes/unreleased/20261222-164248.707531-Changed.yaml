@@ -1,0 +1,3 @@
+kind: Changed
+body: An e2e or oracle suite that runs out of time says so first, in its status line, in the dashboard and in its report, with the limit and how many tests had passed, instead of only an exit code below its raw output
+time: 2026-12-22T16:42:48.707531-07:00

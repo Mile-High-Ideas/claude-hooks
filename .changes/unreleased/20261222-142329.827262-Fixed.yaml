@@ -1,0 +1,3 @@
+kind: Fixed
+body: A suite that runs on this machine beside a remote run shows as running from its start; it was listed as still to come until the worker was done, because the hook prints its output only then
+time: 2026-12-22T14:23:29.827262-07:00

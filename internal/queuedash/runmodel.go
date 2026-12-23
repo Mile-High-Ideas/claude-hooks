@@ -28,6 +28,9 @@ type clockResolverFunc func(clock *string) *int64
 // settled by ResolveWhere.
 func BuildRun(in RunInput) Run {
 	parsed := ParseLog(in.Text)
+	if in.Exit == nil {
+		addStepsNotLogged(&parsed, in.StepsText)
+	}
 	queuedAt := queuedAtOf(parsed, in)
 	resolve := clockResolver(queuedAt, in)
 	var slotAcquiredAt *int64
@@ -156,6 +159,7 @@ func absoluteSteps(parsed ParsedLog, resolve clockResolverFunc) []RunStep {
 		}
 		steps = append(steps, RunStep{
 			Name:       step.Name,
+			Label:      parsed.Labels[step.Name],
 			Seq:        seq,
 			StartedAt:  startedAt,
 			EndedAt:    endedAt,
@@ -322,9 +326,9 @@ func failureOf(parsed ParsedLog, exitCode *int) *string {
 	}
 	if failed, ok := innermostFailedStep(parsed.Steps); ok {
 		if failed.Note != nil && *failed.Note != "" {
-			return stringPtr(failed.Name + ": " + *failed.Note)
+			return stringPtr(parsed.shownAs(failed.Name) + ": " + *failed.Note)
 		}
-		return stringPtr(failed.Name)
+		return stringPtr(parsed.shownAs(failed.Name))
 	}
 	return parsed.LastLine
 }

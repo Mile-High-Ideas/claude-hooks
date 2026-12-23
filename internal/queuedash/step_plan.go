@@ -23,6 +23,8 @@ type StepPlan struct {
 	steps []string
 	// reasons says why the commit affects each of those suites, by step.
 	reasons map[string]string
+	// labels is what to show for the e2e suites that have a label, by step.
+	labels map[string]string
 }
 
 // planConfig is the part of .pre-commit.json a plan reads.
@@ -39,6 +41,7 @@ type planSuites struct {
 
 type planSuite struct {
 	Name   string   `json:"name"`
+	Label  string   `json:"label"`
 	Paths  []string `json:"paths"`
 	Ignore []string `json:"ignore"`
 	OS     []string `json:"os"`
@@ -52,7 +55,7 @@ func ReadStepPlan(worktree string, staged stagedFiles, remote bool) *StepPlan {
 	if err := jsonc.Unmarshal(filepath.Join(worktree, ".pre-commit.json"), &config); err != nil {
 		return nil
 	}
-	plan := &StepPlan{features: config.Features, reasons: map[string]string{}}
+	plan := &StepPlan{features: config.Features, reasons: map[string]string{}, labels: map[string]string{}}
 	suites := map[string]planSuites{"e2e": config.E2E, "oracles": config.Oracles}
 	for _, check := range checknames.All {
 		if !config.Features[check.Key] {
@@ -73,6 +76,9 @@ func ReadStepPlan(worktree string, staged stagedFiles, remote bool) *StepPlan {
 			}
 			name := check.Name + " " + suite.Name
 			names = append(names, name)
+			if check.Key == "e2e" && suite.Label != "" {
+				plan.labels[name] = check.Name + " " + suite.Label
+			}
 			if staged.known {
 				plan.reasons[name] = reason.String()
 			}
@@ -90,6 +96,15 @@ func (p *StepPlan) reasonFor(step string) string {
 		return ""
 	}
 	return p.reasons[step]
+}
+
+// labelFor is what to show for a step the run has not reached: its config's
+// label, or none.
+func (r Run) labelFor(step string) string {
+	if r.Plan == nil {
+		return ""
+	}
+	return r.Plan.labels[step]
 }
 
 // rulesOut reports whether the plan says step will not run: its check is off,

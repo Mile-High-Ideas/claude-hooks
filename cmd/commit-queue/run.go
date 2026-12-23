@@ -64,6 +64,10 @@ func runCommit(name, worktree string, gitArgs []string, slotsFlag int, opts runO
 	_ = os.Remove(exitPath)
 	// A re-run of the name must not show where the last one ran.
 	_ = os.Remove(queuedash.WhereFile(dir, name))
+	stepsPath := queuedash.StepsFile(dir, name)
+	_ = os.Remove(stepsPath)
+	// The log has every step by the end of the run.
+	defer func() { _ = os.Remove(stepsPath) }()
 	logFile, err := os.Create(logPath)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -129,6 +133,7 @@ func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, 
 		runMarkerEnv+"="+name,
 		ControlEnv+"="+q.ControlPath(ref),
 		WhereFileEnv+"="+queuedash.WhereFile(runsDir(q, repo), name),
+		StepsFileEnv+"="+queuedash.StepsFile(runsDir(q, repo), name),
 	)
 
 	// One subscription for the whole run, so a signal between attempts is
@@ -146,6 +151,7 @@ func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, 
 			return code
 		}
 		say(log, "[run-commit] requeued: back in line at #%d\n", back.Position)
+		_ = os.Remove(queuedash.StepsFile(runsDir(q, repo), name))
 		if back.Hold {
 			say(log, "[run-commit] on hold: nothing else was waiting that could take its place; commit-queue resume %s lets it run\n", name)
 		}
@@ -173,6 +179,10 @@ const ControlEnv = "COMMIT_QUEUE_CONTROL"
 // the run's where file (queuedash.Where as JSON), so the dashboard and
 // status can show where the checks ran.
 const WhereFileEnv = "COMMIT_QUEUE_WHERE_FILE"
+
+// StepsFileEnv names the variable that tells the run's pre-commit where to add
+// its step lines as they happen, for the dashboard (queuedash.StepsFile).
+const StepsFileEnv = "COMMIT_QUEUE_STEPS_FILE"
 
 // commitAttempt waits for a slot, from the place in the line that back names
 // when the run was requeued, runs the commit, and frees the slot. When a stop

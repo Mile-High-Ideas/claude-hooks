@@ -151,7 +151,7 @@ func TestNothingStartsOnceTheRunIsStopping(t *testing.T) {
 	if !errors.Is(err, errRunStopping) {
 		t.Errorf("err = %v, want errRunStopping", err)
 	}
-	if _, err := runWithTimeout("", "", nil, time.Second, "touch", started); !errors.Is(err, errRunStopping) {
+	if _, err := runWithTimeout("", "", nil, suiteLimit{tests: time.Second}, "touch", started); !errors.Is(err, errRunStopping) {
 		t.Errorf("err = %v, want errRunStopping", err)
 	}
 	if _, err := os.Stat(started); err == nil {

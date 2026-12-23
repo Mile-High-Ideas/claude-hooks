@@ -77,6 +77,7 @@ func RecentFinished(runs []Run, limit int) []Run {
 type stepDurations struct {
 	values  []float64
 	derived bool
+	label   string
 }
 
 // StepStats returns per-step duration percentiles, slowest p95 first, ties
@@ -91,6 +92,7 @@ func StepStats(runs []Run) []StepStat {
 		entry := byName[name]
 		stats = append(stats, StepStat{
 			Name:    name,
+			Label:   entry.label,
 			Derived: entry.derived,
 			Group:   isGroup(name, names),
 			Summary: Summarize(statFloatRefs(entry.values)),
@@ -117,6 +119,9 @@ func collectStepDurations(runs []Run) ([]string, map[string]*stepDurations) {
 				entry = &stepDurations{derived: step.Derived}
 				byName[step.Name] = entry
 				names = append(names, step.Name)
+			}
+			if entry.label == "" {
+				entry.label = step.Label
 			}
 			entry.values = append(entry.values, float64(*step.DurationMs))
 		}
@@ -148,7 +153,7 @@ func slowestLeafStep(run Run) *NamedDuration {
 			continue
 		}
 		if slowest == nil || *step.DurationMs > slowest.DurationMs {
-			slowest = &NamedDuration{Name: step.Name, DurationMs: *step.DurationMs}
+			slowest = &NamedDuration{Name: step.Name, Label: step.Label, DurationMs: *step.DurationMs}
 		}
 	}
 	return slowest

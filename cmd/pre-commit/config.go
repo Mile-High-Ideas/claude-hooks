@@ -746,6 +746,9 @@ func loadConfig() (*Config, error) {
 	if err := shareE2EIgnore(&config.E2E); err != nil {
 		return nil, err
 	}
+	if err := validateSuiteLabels(config.E2E.Suites); err != nil {
+		return nil, err
+	}
 	if err := validateSuiteStartAfter(config.E2E.Suites); err != nil {
 		return nil, err
 	}

@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'A check that a skip ends is always shown as skipped: its terminated command is no longer reported as a finding or a failure, and never blocks the commit'
+time: 2026-12-22T14:13:37.765255-07:00

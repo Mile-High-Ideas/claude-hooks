@@ -142,7 +142,7 @@ func runOracleSuite(w io.Writer, suite OracleSuite, env map[string]string) error
 	}
 
 	output, err := steps.runAgainIfPaused(step, func() (string, error) {
-		return runWithTimeout(step, suite.Dir, withEnv(env, suite.Env), timeout, suite.Command, suite.Args...)
+		return runWithTimeout(step, suite.Dir, withEnv(env, suite.Env), suiteLimit{tests: timeout}, suite.Command, suite.Args...)
 	})
 	if !compactMode() {
 		_, _ = fmt.Fprint(w, output)
@@ -154,14 +154,16 @@ func runOracleSuite(w io.Writer, suite OracleSuite, env map[string]string) error
 		return nil
 	}
 
-	detail, report := "", output
-	if err != nil {
-		if count := parseTestFailureCount(output); count > 0 {
-			detail = fmt.Sprintf("%d failed", count)
-		}
-		report = fmt.Sprintf("%s\n\n%v", output, err)
+	if err == nil {
+		printStatusTo(w, step, true, "")
+		_ = writeAppRunReport("oracles", folder, title, output, false)
+		return nil
 	}
-	printStatusTo(w, step, err == nil, detail)
-	_ = writeAppRunReport("oracles", folder, title, report, err != nil)
+	detail := suiteFailureDetail(err)
+	if count := parseTestFailureCount(output); detail == "" && count > 0 {
+		detail = fmt.Sprintf("%d failed", count)
+	}
+	printStatusTo(w, step, false, detail)
+	writeFailedSuiteReport("oracles", folder, title, output, err)
 	return err
 }

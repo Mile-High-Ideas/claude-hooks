@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -47,7 +46,9 @@ type stepControl struct {
 	skippedByAll bool
 	running      map[string][]*exec.Cmd
 	skipped      map[string]bool
-	// abandoned holds the checks a skip ended while they ran (runEndableStep).
+	// endable holds the running checks that a skip ends at once, and
+	// abandoned those it did end (runEndableStep).
+	endable   map[string]bool
 	abandoned map[string]bool
 	// stopping is true once this run is being stopped: nothing starts then.
 	stopping bool
@@ -67,6 +68,7 @@ func newStepControl(path string, fixed []string) *stepControl {
 		e2eGrace:  e2eSkipGrace,
 		running:   map[string][]*exec.Cmd{},
 		skipped:   map[string]bool{},
+		endable:   map[string]bool{},
 		abandoned: map[string]bool{},
 		pause:     newPauseState(),
 	}
@@ -84,8 +86,14 @@ func (c *stepControl) skipRequested(step string) bool {
 		c.mu.Unlock()
 		return true
 	}
+	return c.onSkipList(step)
+}
+
+// onSkipList reports whether step, or a group it belongs to, was asked to be
+// skipped by name.
+func (c *stepControl) onSkipList(step string) bool {
 	for _, name := range c.skipList() {
-		if step == name || strings.HasPrefix(step, name+" ") {
+		if step == name || shownAs(step) == name || strings.HasPrefix(step, name+" ") {
 			return true
 		}
 	}
@@ -121,7 +129,7 @@ func beginStep(w io.Writer, step string) bool {
 // in compact mode: the commit-queue dashboard reads this line to tell an
 // asked-for skip from a suite skipped for an earlier pass.
 func printSkippedOnRequest(w io.Writer, step string) {
-	_, _ = fmt.Fprintf(w, "   ⏩ %s skipped on request (commit-queue skip)\n", step)
+	stepLine(w, "   ⏩ %s skipped on request (commit-queue skip)\n", shownAs(step))
 }
 
 // errStepSkipped is returned for a step whose processes were ended because
@@ -154,7 +162,8 @@ func (c *stepControl) runCaptured(step string, cmd *exec.Cmd) (string, error) {
 // a failure, was started again by its retry and outlived the run.
 var errRunStopping = errors.New("the run is being stopped")
 
-// start starts cmd and tracks it for step, unless the run is being stopped.
+// start starts cmd and tracks it for step, unless the run is being stopped or a
+// skip has ended the step (errStepSkipped).
 // Both happen under the lock beginStopping takes, so a command either runs by
 // the time the run's processes are listed, or never starts.
 func (c *stepControl) start(step string, cmd *exec.Cmd) (func(), error) {
@@ -163,9 +172,9 @@ func (c *stepControl) start(step string, cmd *exec.Cmd) (func(), error) {
 		c.mu.Unlock()
 		return nil, errRunStopping
 	}
-	if c.abandoned[step] {
+	if c.skipped[step] {
 		c.mu.Unlock()
-		return nil, errStepAbandoned
+		return nil, errStepSkipped
 	}
 	err := cmd.Start()
 	c.mu.Unlock()
@@ -227,11 +236,7 @@ func (c *stepControl) endSkippedSteps() {
 		if !c.skipRequested(step) {
 			continue
 		}
-		c.mu.Lock()
-		cmds := slices.Clone(c.running[step])
-		c.skipped[step] = true
-		c.mu.Unlock()
-		c.endCommands(cmds, c.graceFor(step))
+		c.endStep(step)
 	}
 }
 

@@ -53,7 +53,7 @@ func TestE2ESuitesToRun(t *testing.T) {
 
 func TestRunWithTimeoutPassesEnvAndDir(t *testing.T) {
 	dir := t.TempDir()
-	output, err := runWithTimeout("", dir, map[string]string{"E2E_GREETING": "hello"}, 10*time.Second,
+	output, err := runWithTimeout("", dir, map[string]string{"E2E_GREETING": "hello"}, suiteLimit{tests: 10 * time.Second},
 		"sh", "-c", `echo "$E2E_GREETING from $(basename "$PWD")"`)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -67,7 +67,7 @@ func TestRunWithTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "child-survived")
 	start := time.Now()
 	// The child outlives its parent shell unless the whole group is killed.
-	_, err := runWithTimeout("", "", nil, 500*time.Millisecond,
+	_, err := runWithTimeout("", "", nil, suiteLimit{tests: 500 * time.Millisecond},
 		"sh", "-c", "(sleep 2; touch "+marker+") & sleep 30")
 
 	if err == nil || !strings.Contains(err.Error(), "timed out") {
@@ -87,7 +87,7 @@ func TestRunWithTimeoutKillsTheWholeProcessGroup(t *testing.T) {
 func TestRunWithTimeoutEndsAServerInItsOwnSession(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "server.pid")
 	start := time.Now()
-	_, err := runWithTimeout("", "", map[string]string{"PID_FILE": pidFile}, time.Second, "sh", "-c",
+	_, err := runWithTimeout("", "", map[string]string{"PID_FILE": pidFile}, suiteLimit{tests: time.Second}, "sh", "-c",
 		`perl -e 'use POSIX; setsid(); open F, ">", $ENV{PID_FILE}; print F "$$\n"; close F; sleep 60' & wait`)
 	if err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatalf("expected a timeout, got %v", err)
@@ -101,7 +101,7 @@ func TestRunWithTimeoutEndsAServerInItsOwnSession(t *testing.T) {
 // A suite that passes may leave a helper whose own parent has ended.
 func TestAFinishedSuiteLeavesNothingInItsGroup(t *testing.T) {
 	pidFile := filepath.Join(t.TempDir(), "helper.pid")
-	_, err := runWithTimeout("", "", map[string]string{"PID_FILE": pidFile}, 30*time.Second, "sh", "-c",
+	_, err := runWithTimeout("", "", map[string]string{"PID_FILE": pidFile}, suiteLimit{tests: 30 * time.Second}, "sh", "-c",
 		`(sleep 60 >/dev/null 2>&1 & echo $! > "$PID_FILE"); exit 0`)
 	if err != nil {
 		t.Fatalf("the suite passed, got %v", err)

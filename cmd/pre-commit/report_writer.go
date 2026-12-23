@@ -42,6 +42,9 @@ func writeReportPair(dir, findings, full string) error {
 // writeDualReport writes <baseDir>/<subdir>/<app>/fullreport.txt and, when there
 // are findings, findings.txt alongside it.
 func writeDualReport(baseDir, subdir, app, findings, full string) error {
+	if reportsNothing(subdir) {
+		return nil
+	}
 	return writeReportPair(filepath.Join(baseDir, subdir, app), findings, full)
 }
 
@@ -49,7 +52,17 @@ func writeDualReport(baseDir, subdir, app, findings, full string) error {
 // are findings, findings.txt alongside it, for checks that aggregate every app
 // into a single report.
 func writeDualReportFlat(baseDir, subdir, findings, full string) error {
+	if reportsNothing(subdir) {
+		return nil
+	}
 	return writeReportPair(filepath.Join(baseDir, subdir), findings, full)
+}
+
+// reportsNothing reports whether subdir belongs to a check a skip ended. What it
+// still has to say, such as that its command was terminated, is no finding.
+func reportsNothing(subdir string) bool {
+	step, ok := reportFolders[subdir]
+	return ok && steps.isAbandoned(step)
 }
 
 // findingsHeader builds the standard findings.txt banner. app may be empty for

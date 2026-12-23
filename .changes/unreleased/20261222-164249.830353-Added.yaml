@@ -1,0 +1,3 @@
+kind: Added
+body: An e2e suite can give its build a limit of its own with `buildTimeoutSeconds`, so that a slow first build does not use up the time of its tests
+time: 2026-12-22T16:42:49.830353-07:00

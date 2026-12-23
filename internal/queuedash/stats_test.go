@@ -291,8 +291,8 @@ func TestComputeBottlenecks(t *testing.T) {
 		got = append(got, slowRow{r.ID, r.Repo, *r.SlowestStep})
 	}
 	want := []slowRow{
-		{"slow", "", NamedDuration{"Tests web", 700}},
-		{"fast", "upc-me", NamedDuration{"Lint", 100}},
+		{"slow", "", NamedDuration{Name: "Tests web", DurationMs: 700}},
+		{"fast", "upc-me", NamedDuration{Name: "Lint", DurationMs: 100}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("slowest = %v, want %v", got, want)

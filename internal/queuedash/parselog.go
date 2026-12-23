@@ -57,6 +57,7 @@ var (
 	skippingLine      = jsPattern(`^\[run-commit\] skipping on request: (.+)$`)
 	checksSkippedLine = jsPattern(`^(\[run-commit\] all checks|\s*⏩ all remaining checks) skipped on request`)
 	reasonLine        = jsPattern(`^\s*ℹ (.+?) runs for: (.+)$`)
+	labelLine         = jsPattern(`^\s*ℹ (.+?) is labelled: (.+)$`)
 	skippedStepLine   = jsPattern(`^\s*⏩ (.+?) skipped on request`)
 	stepStartLine     = jsPattern(`^\s*▶ (\d{2}:\d{2}:\d{2}) (.+?)\s*$`)
 	// The icon, name and stamp make a finish line; whatever detail follows
@@ -146,7 +147,11 @@ func applyLine(log *ParsedLog, line string) {
 		if log.Reasons == nil {
 			log.Reasons = map[string]string{}
 		}
-		log.Reasons[m[1]] = m[2]
+		log.Reasons[log.stepNamed(m[1])] = m[2]
+		return
+	}
+	if m := labelLine.FindStringSubmatch(line); m != nil {
+		log.label(m[1], m[2])
 		return
 	}
 	if checksSkippedLine.MatchString(line) {
@@ -154,7 +159,7 @@ func applyLine(log *ParsedLog, line string) {
 		return
 	}
 	if m := skippedStepLine.FindStringSubmatch(line); m != nil {
-		addSkippedOnRequest(log, m[1])
+		addSkippedOnRequest(log, log.stepNamed(m[1]))
 		return
 	}
 	if m := slotHeldLine.FindStringSubmatch(line); m != nil {
@@ -233,7 +238,7 @@ func applySlotHeld(log *ParsedLog, m []string) {
 // startStep records "▶ HH:MM:SS Name" as a running step.
 func startStep(log *ParsedLog, m []string) {
 	log.Steps = append(log.Steps, ParsedStep{
-		Name:       m[2],
+		Name:       log.stepNamed(m[2]),
 		StartClock: stringPtr(m[1]),
 		Result:     StepRunning,
 	})
@@ -242,7 +247,7 @@ func startStep(log *ParsedLog, m []string) {
 // endStep closes the earliest still-running step with this name, or
 // records a step that finished without a start line.
 func endStep(log *ParsedLog, m []string) {
-	icon, name, endClock, duration, note, suffix := m[1], m[2], m[3], m[4], m[5], m[6]
+	icon, name, endClock, duration, note, suffix := m[1], log.stepNamed(m[2]), m[3], m[4], m[5], m[6]
 	finished := ParsedStep{
 		Name:       name,
 		EndClock:   stringPtr(endClock),
@@ -296,6 +301,32 @@ func joinNotes(notes ...string) *string {
 // stringPtr returns a pointer to a copy of s.
 func stringPtr(s string) *string {
 	return &s
+}
+
+// label records what the log calls step from here on.
+func (log *ParsedLog) label(step, label string) {
+	if log.Labels == nil {
+		log.Labels = map[string]string{}
+	}
+	log.Labels[step] = label
+}
+
+// stepNamed is the name of the step that the log calls shown.
+func (log *ParsedLog) stepNamed(shown string) string {
+	for step, label := range log.Labels {
+		if label == shown {
+			return step
+		}
+	}
+	return shown
+}
+
+// shownAs is what to show for step: its label, else its name.
+func (log *ParsedLog) shownAs(step string) string {
+	if label, ok := log.Labels[step]; ok {
+		return label
+	}
+	return step
 }
 
 // addSkippedOnRequest records step once. A step inside a group already
