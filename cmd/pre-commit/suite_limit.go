@@ -18,6 +18,10 @@ type suiteLimit struct {
 	// the suite creates the file built.
 	build time.Duration
 	built string
+	// waiting is the file the suite keeps while it waits for something shared
+	// (E2EWaitingEnv), and mostWait the most time that this leaves out.
+	waiting  string
+	mostWait time.Duration
 }
 
 // errSuiteTimeout is a suite that ran into one of its limits.
@@ -54,16 +58,18 @@ func shortDuration(d time.Duration) string {
 }
 
 // expired delivers the limit a suite ran into. It stops watching when finished
-// closes. Time spent paused counts towards neither limit.
+// closes. Time spent paused or waiting counts towards neither limit.
 func (l suiteLimit) expired(finished <-chan struct{}) <-chan *errSuiteTimeout {
 	out := make(chan *errSuiteTimeout, 1)
+	waited := &waitClock{path: l.waiting, most: l.mostWait}
+	waited.watch(finished)
 	go func() {
-		if l.build > 0 && !l.waitForBuild(finished, out) {
+		if l.build > 0 && !l.waitForBuild(finished, out, waited) {
 			return
 		}
 		select {
 		case <-finished:
-		case <-pauseAwareTimeout(finished, l.tests):
+		case <-pauseAwareTimeout(finished, l.tests, waited):
 			out <- &errSuiteTimeout{after: l.tests, setting: "timeoutSeconds"}
 		}
 	}()
@@ -72,10 +78,10 @@ func (l suiteLimit) expired(finished <-chan struct{}) <-chan *errSuiteTimeout {
 
 // waitForBuild returns true once the build is done, or false when the suite
 // finished or the build ran into its limit, which it delivers on out.
-func (l suiteLimit) waitForBuild(finished <-chan struct{}, out chan<- *errSuiteTimeout) bool {
+func (l suiteLimit) waitForBuild(finished <-chan struct{}, out chan<- *errSuiteTimeout, waited *waitClock) bool {
 	stop := make(chan struct{})
 	defer close(stop)
-	expired := pauseAwareTimeout(stop, l.build)
+	expired := pauseAwareTimeout(stop, l.build, waited)
 	ticker := time.NewTicker(min(time.Second, max(l.build/20, 10*time.Millisecond)))
 	defer ticker.Stop()
 	for {

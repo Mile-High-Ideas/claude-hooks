@@ -37,6 +37,9 @@ type runOptions struct {
 	// SkipE2E asks the run to skip every e2e suite (EndToEndStep), as the
 	// dashboard's Skip e2e toggle does.
 	SkipE2E bool
+	// Target pins the run from the start, as `commit-queue target` does for one
+	// that waits: a run queued first and pinned after can start in between.
+	Target string
 }
 
 func runCommit(name, worktree string, gitArgs []string, slotsFlag int, opts runOptions) int {
@@ -126,6 +129,12 @@ func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, 
 			return 1
 		}
 	}
+	if opts.Target != "" {
+		if err := q.SetControlTarget(ref, opts.Target); err != nil {
+			say(log, "[run-commit] could not record --target: %v\n", err)
+			return 1
+		}
+	}
 	// Mark the commit as this run's, for `commit-queue require` in its hooks,
 	// hand the hooks the run's control file (steps to skip), and tell them
 	// where to record where their checks run.
@@ -196,7 +205,12 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 	var done commitqueue.Requeued
 	ctx, stop := signalContext(sigs)
 	defer stop()
-	caller := commitqueue.Caller{Name: ref.Name, Repo: ref.Repo, Scheduled: !localOnly, CanSkipChecks: true, Hold: back.Hold}
+	caller := commitqueue.Caller{
+		Name: ref.Name, Repo: ref.Repo, Scheduled: !localOnly, CanSkipChecks: true, Hold: back.Hold,
+		OnResume: func() {
+			say(log, "[run-commit] resumed at %s: no longer on hold\n", time.Now().Format("15:04:05"))
+		},
+	}
 	slot, err := q.Acquire(ctx, caller,
 		func(position int) {
 			if back.Position > 0 && back.Position != position {
@@ -388,12 +402,28 @@ func withSkipEnv(q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, 
 
 // runCommand parses run's own flags, which come before the name; git's
 // flags follow the worktree and are not parsed here. --skip-e2e is the
-// person's call, as a skip is: an agent's shell is refused.
+// person's call, as a skip is: an agent's shell is refused. --target is
+// anyone's: it only says where the checks run.
 func runCommand(args []string, slotsFlag int, errOut io.Writer) int {
 	var opts runOptions
-	for len(args) > 0 && args[0] == "--skip-e2e" {
-		opts.SkipE2E = true
+	for len(args) > 0 && strings.HasPrefix(args[0], "--") {
+		flag, value, hasValue := strings.Cut(args[0], "=")
 		args = args[1:]
+		switch {
+		case flag == "--skip-e2e" && !hasValue:
+			opts.SkipE2E = true
+		case flag == "--target":
+			if !hasValue && len(args) > 0 {
+				value, args = args[0], args[1:]
+			}
+			if code := checkTarget(value, errOut); code != 0 {
+				return code
+			}
+			opts.Target = value
+		default:
+			say(errOut, "%s", usage)
+			return 2
+		}
 	}
 	if len(args) < 2 {
 		say(errOut, "%s", usage)

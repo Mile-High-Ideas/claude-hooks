@@ -8,10 +8,10 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/milehighideas/claude-hooks/internal/commitqueue"
 	"github.com/milehighideas/claude-hooks/internal/workerpool"
 )
 
@@ -66,55 +66,8 @@ func poolRun(t *testing.T, target, hook string, up func(host string, n int) bool
 	if err != nil {
 		t.Fatal(err)
 	}
-	if target != "" {
-		pinOnceWaiting(t, repo, commitqueue.RunRef{Name: "pool", Repo: info.CommonDir}, target)
-	}
-	code := runCommit("pool", repo, []string{"-m", "feat: add c"}, 0, runOptions{})
+	code := runCommit("pool", repo, []string{"-m", "feat: add c"}, 0, runOptions{Target: target})
 	return code, readFile(t, filepath.Join(dir, "runs", info.Key, "pool.log")), readFile(t, seen)
-}
-
-// pinOnceWaiting pins the run to target from the moment it is in the queue. A
-// run clears what an earlier one left, so the pin cannot be set before.
-func pinOnceWaiting(t *testing.T, repo string, ref commitqueue.RunRef, target string) {
-	t.Helper()
-	q, _, _, err := openQueue(repo, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Both workers count as down until the pin is set, and this machine is
-	// taken, so the run waits.
-	path := filepath.Join(q.Dir(), workerpool.ReachabilityFile)
-	for _, name := range []string{"tower-ci", "m1-ci"} {
-		st := workerpool.Status{Worker: workerpool.Worker{Name: name}, Error: "not yet"}
-		if err := workerpool.RecordProbe(path, st, time.Now()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for q.SlotCount() > 0 {
-		snap, err := q.Snapshot()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(snap.Held) == q.SlotCount() {
-			break
-		}
-		if _, err := q.Acquire(context.Background(), commitqueue.Caller{Name: "holder" + string(rune('a'+len(snap.Held))), Repo: ref.Repo}, nil, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for range 1000 {
-			if q.SetTarget(ref, target) == nil {
-				up := workerpool.Status{Worker: workerpool.Worker{Name: target}, Reachable: true}
-				_ = workerpool.RecordProbe(path, up, time.Now())
-				return
-			}
-			time.Sleep(5 * time.Millisecond)
-		}
-	}()
-	t.Cleanup(func() { <-done })
 }
 
 func onlyUp(hosts ...string) func(string, int) bool {
@@ -157,23 +110,44 @@ func TestASlowConnectionIsTriedAgain(t *testing.T) {
 	}
 }
 
+// logSays waits until the log that pattern matches has text, or done closes.
+func logSays(pattern, text string, done <-chan struct{}) bool {
+	for {
+		if logs, _ := filepath.Glob(pattern); len(logs) == 1 {
+			if data, err := os.ReadFile(logs[0]); err == nil && strings.Contains(string(data), text) {
+				return true
+			}
+		}
+		select {
+		case <-done:
+			return false
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
 // A pinned run goes nowhere else. It starts when its worker answers, which the
 // dashboard records.
 func TestAPinnedRunWaitsForItsWorker(t *testing.T) {
+	var back atomic.Bool
+	done := make(chan struct{})
+	defer close(done)
 	var once sync.Once
-	var back time.Time
-	code, log, seen := poolRun(t, "m1-ci", "", func(host string, n int) bool {
+	code, log, seen := poolRun(t, "m1-ci", "", func(host string, _ int) bool {
 		if host != "m1-ci" {
 			return true
 		}
 		once.Do(func() {
-			back = time.Now().Add(400 * time.Millisecond)
-			path := filepath.Join(os.Getenv("COMMIT_QUEUE_DIR"), workerpool.ReachabilityFile)
-			time.AfterFunc(600*time.Millisecond, func() {
+			go func() {
+				if !logSays(filepath.Join(os.Getenv("COMMIT_QUEUE_DIR"), "runs", "*", "pool.log"), "pinned to M1", done) {
+					return
+				}
+				back.Store(true)
+				path := filepath.Join(os.Getenv("COMMIT_QUEUE_DIR"), workerpool.ReachabilityFile)
 				_ = workerpool.RecordProbe(path, workerpool.Status{Worker: workerpool.Worker{Name: "m1-ci"}, Reachable: true}, time.Now())
-			})
+			}()
 		})
-		return time.Now().After(back)
+		return back.Load()
 	})
 	if code != 0 || seen != "m1-ci\n" {
 		t.Fatalf("exit %d, hook ran for %q, want m1-ci once:\n%s", code, seen, log)

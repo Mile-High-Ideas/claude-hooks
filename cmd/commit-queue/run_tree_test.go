@@ -212,6 +212,13 @@ func TestRequeueOnAnEmptyLineHoldsTheRun(t *testing.T) {
 	}
 	run.command("resume", "tree")
 	run.waitForStarts(2)
+	logs, err := filepath.Glob(filepath.Join(run.state, "runs", "*", "tree.log"))
+	if err != nil || len(logs) != 1 {
+		t.Fatalf("the run's log: %v, %v", logs, err)
+	}
+	if log := readFile(t, logs[0]); strings.Count(log, "no longer on hold") != 1 {
+		t.Errorf("the log does not say once that the run was resumed:\n%s", log)
+	}
 	run.command("stop", "tree")
 	run.waitForExit()
 	run.assertNoneLeft(3 * time.Second)

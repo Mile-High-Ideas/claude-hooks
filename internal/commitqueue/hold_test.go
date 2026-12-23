@@ -59,7 +59,7 @@ func TestSomeoneCanReplace(t *testing.T) {
 }
 
 // A run on hold takes no slot, does not hold up the run behind it, and is
-// served as soon as it is resumed.
+// served as soon as it is resumed, which it hears of once.
 func TestAHeldRunIsPassedOverUntilResumed(t *testing.T) {
 	q, err := New(Options{Dir: t.TempDir(), Slots: 1, Poll: time.Millisecond})
 	if err != nil {
@@ -69,8 +69,10 @@ func TestAHeldRunIsPassedOverUntilResumed(t *testing.T) {
 	defer cancel()
 	waiting := make(chan int, 1)
 	served := make(chan error, 1)
+	resumed := make(chan struct{}, 10)
 	go func() {
-		_, err := q.Acquire(ctx, Caller{Name: "held", Repo: "/repo", Hold: true}, func(p int) { waiting <- p }, nil)
+		held := Caller{Name: "held", Repo: "/repo", Hold: true, OnResume: func() { resumed <- struct{}{} }}
+		_, err := q.Acquire(ctx, held, func(p int) { waiting <- p }, nil)
 		served <- err
 	}()
 	<-waiting
@@ -83,13 +85,30 @@ func TestAHeldRunIsPassedOverUntilResumed(t *testing.T) {
 	select {
 	case err := <-served:
 		t.Fatalf("served while on hold (%v)", err)
+	case <-resumed:
+		t.Fatal("told of a resume while on hold")
 	case <-time.After(50 * time.Millisecond):
+	}
+	if _, err := q.Acquire(ctx, Caller{Name: "busy", Repo: "/repo"}, nil, nil); err != nil {
+		t.Fatal(err)
 	}
 	if err := q.Resume(RunRef{"held", "/repo"}); err != nil {
 		t.Fatal(err)
 	}
+	// It hears so at once, also while it still waits for a slot.
+	select {
+	case <-resumed:
+	case <-ctx.Done():
+		t.Fatal("never told of the resume")
+	}
+	if _, err := q.Release("busy", "/repo"); err != nil {
+		t.Fatal(err)
+	}
 	if err := <-served; err != nil {
 		t.Errorf("after Resume: %v", err)
+	}
+	if len(resumed) > 0 {
+		t.Error("told of one resume more than once")
 	}
 }
 

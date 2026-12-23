@@ -993,6 +993,11 @@ in `e2eConfig`:
   most the suite can take. A suite that sets it must create the file, or it is
   ended when the build limit is up. Without the setting, `timeoutSeconds` covers
   the build too.
+- **Waiting for something shared.** A suite that waits for something other runs
+  use too, such as a machine's only emulator, creates the file named in
+  `E2E_WAITING` when it starts to wait and deletes it when its turn comes. That
+  time counts towards neither `timeoutSeconds` nor `buildTimeoutSeconds`, up to
+  `lockWaitSeconds` in all.
 - **Git.** A suite does not get the variables with which git ties a hook to the
   commit's repository and index (`git rev-parse --local-env-vars`). In the
   repository's folder git finds both by itself; elsewhere, as when `pod install`

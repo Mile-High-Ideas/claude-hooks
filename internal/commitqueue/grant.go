@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -41,6 +42,9 @@ func (q *Queue) Acquire(ctx context.Context, c Caller, onWait func(position int)
 	report(reclaimed)
 	if err != nil {
 		return Slot{}, err
+	}
+	if c.OnResume != nil {
+		c.OnResume = sync.OnceFunc(c.OnResume)
 	}
 	waited := false
 	for {
@@ -134,6 +138,9 @@ func (q *Queue) tryGrant(t Ticket, c Caller) (*Slot, int, []Reclaimed, error) {
 		turn := indexOfTicket(waiting, t.ID) + 1
 		if turn == 0 {
 			return nil
+		}
+		if c.Hold && c.OnResume != nil {
+			c.OnResume()
 		}
 		free := freeSlotNumbers(held, q.slots)
 		slot := Slot{

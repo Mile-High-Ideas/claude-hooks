@@ -454,13 +454,19 @@ func runE2ESuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) (str
 	}
 	step := e2eStepName(suite)
 	return steps.runAgainIfPaused(step, func() (string, error) {
-		limit := suiteLimit{tests: timeout, build: time.Duration(suite.BuildTimeoutSeconds) * time.Second}
+		dir, err := os.MkdirTemp("", "e2e-suite-")
+		if err != nil {
+			return "", fmt.Errorf("create a place for %s: %w", E2EWaitingEnv, err)
+		}
+		defer func() { _ = os.RemoveAll(dir) }()
+		limit := suiteLimit{
+			tests:    timeout,
+			build:    time.Duration(suite.BuildTimeoutSeconds) * time.Second,
+			waiting:  filepath.Join(dir, "waiting"),
+			mostWait: e2eLockWait(config),
+		}
+		extra[E2EWaitingEnv] = limit.waiting
 		if limit.build > 0 {
-			dir, err := os.MkdirTemp("", "e2e-build-")
-			if err != nil {
-				return "", fmt.Errorf("create a place for %s: %w", E2EBuildDoneEnv, err)
-			}
-			defer func() { _ = os.RemoveAll(dir) }()
 			limit.built = filepath.Join(dir, "done")
 			extra[E2EBuildDoneEnv] = limit.built
 		}

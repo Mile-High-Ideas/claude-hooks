@@ -28,16 +28,22 @@ var ErrAlreadyStarted = errors.New("commitqueue: the run has started; a target a
 // worker's name, or TargetAuto (or "") to leave the choice to its hook.
 // The hook reads it when the commit starts, so a running run is refused.
 func (q *Queue) SetTarget(ref RunRef, target string) error {
-	target = strings.TrimSpace(target)
-	if strings.ContainsAny(target, ",\n\t ") {
-		return fmt.Errorf("commitqueue: target %q is not a worker name", target)
-	}
 	found, err := q.stopTarget(ref.Name, ref.Repo)
 	if err != nil {
 		return err
 	}
 	if found.Held {
 		return fmt.Errorf("%w: %s", ErrAlreadyStarted, ref.Name)
+	}
+	return q.SetControlTarget(ref, target)
+}
+
+// SetControlTarget records target in ref's control file, whether or not it is
+// queued: a runner does so for its own run before it queues it.
+func (q *Queue) SetControlTarget(ref RunRef, target string) error {
+	target = strings.TrimSpace(target)
+	if strings.ContainsAny(target, ",\n\t ") {
+		return fmt.Errorf("commitqueue: target %q is not a worker name", target)
 	}
 	if target == TargetAuto {
 		target = ""
