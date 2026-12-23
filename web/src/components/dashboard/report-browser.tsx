@@ -23,8 +23,11 @@ function GroupFiles({
   current: string | undefined
   onPick: (path: string) => void
 }) {
-  const relative = (path: string) =>
-    path.startsWith(`${group.name}/`) ? path.slice(group.name.length + 1) : path
+  // A part of a split run has its folder before the check's.
+  const relative = (path: string) => {
+    const at = `/${path}`.indexOf(`/${group.name}/`)
+    return at < 0 ? path : path.slice(at + group.name.length + 1)
+  }
   return (
     <div className="flex flex-col pb-2">
       <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium">

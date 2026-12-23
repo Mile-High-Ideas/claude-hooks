@@ -96,30 +96,32 @@ func ListReports(runID, dir string) (ReportListing, error) {
 	if err != nil {
 		return listing, fmt.Errorf("walk report folder: %w", err)
 	}
-	listing.Groups = groupReports(files)
+	listing.Groups = groupReports(withoutMoved(files))
 	return listing, nil
 }
 
 // groupReports groups files by the folder that holds the check's report:
 // the folder of each findings.txt or fullreport.txt, and for anything
-// deeper (e2e artifacts), the nearest such folder above it.
+// deeper (e2e artifacts), the nearest such folder above it. The parts of a split
+// run count as one report (checkPath).
 func groupReports(files []ReportFile) []ReportGroup {
 	checkDirs := map[string]bool{}
 	for _, f := range files {
-		base := path.Base(f.Path)
+		check := checkPath(f.Path)
+		base := path.Base(check)
 		if base == "fullreport.txt" || base == "findings.txt" {
-			checkDirs[path.Dir(f.Path)] = true
+			checkDirs[path.Dir(check)] = true
 		}
 	}
 	byName := map[string]*ReportGroup{}
 	for _, f := range files {
-		name := groupOf(f.Path, checkDirs)
+		name := groupOf(checkPath(f.Path), checkDirs)
 		g := byName[name]
 		if g == nil {
 			g = &ReportGroup{Name: name}
 			byName[name] = g
 		}
-		if f.Path == joinRel(name, "findings.txt") {
+		if checkPath(f.Path) == joinRel(name, "findings.txt") {
 			g.Findings = true
 		}
 		g.Files = append(g.Files, f)
@@ -163,7 +165,7 @@ func joinRel(dir, name string) string {
 
 // fileRank lists findings first, then the full report, then artifacts.
 func fileRank(rel, group string) int {
-	switch rel {
+	switch checkPath(rel) {
 	case joinRel(group, "findings.txt"):
 		return 0
 	case joinRel(group, "fullreport.txt"):
