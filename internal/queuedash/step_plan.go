@@ -44,6 +44,7 @@ type planSuite struct {
 	Label  string   `json:"label"`
 	Paths  []string `json:"paths"`
 	Ignore []string `json:"ignore"`
+	Inputs []string `json:"inputs"`
 	OS     []string `json:"os"`
 }
 
@@ -81,6 +82,9 @@ func ReadStepPlan(worktree string, staged stagedFiles, remote bool) *StepPlan {
 			}
 			if staged.known {
 				plan.reasons[name] = reason.String()
+				if len(suite.Inputs) > 0 {
+					plan.reasons[name] += "; runs only if it uses what changed"
+				}
 			}
 		}
 		if len(names) > 0 {

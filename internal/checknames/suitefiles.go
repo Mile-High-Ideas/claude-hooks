@@ -94,6 +94,8 @@ type PathCount struct {
 type Reason struct {
 	Counts  []PathCount // in the order of the suite's paths
 	Ignored int
+	// Unused counts files the suite was found not to use.
+	Unused int
 }
 
 // Reason counts files by the suite's paths.
@@ -139,8 +141,15 @@ func (r Reason) String() string {
 	if text == "" {
 		text = "no matching files"
 	}
+	var left []string
+	if r.Unused > 0 {
+		left = append(left, fmt.Sprintf("%d not used by it", r.Unused))
+	}
 	if r.Ignored > 0 {
-		text += fmt.Sprintf("; %d ignored", r.Ignored)
+		left = append(left, fmt.Sprintf("%d ignored", r.Ignored))
+	}
+	if len(left) > 0 {
+		text += "; " + strings.Join(left, ", ")
 	}
 	return text
 }

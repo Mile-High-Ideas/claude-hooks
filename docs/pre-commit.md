@@ -902,6 +902,9 @@ in `e2eConfig`:
       "dir": "apps/mobile",
       "command": "bun",
       "args": ["e2e"],
+      // Lists what the suite uses under its paths; see "What a suite uses".
+      // Default: none, all of it.
+      "inputs": ["node", "scripts/suite-inputs.mjs", "mobile"],
       // Only where an iOS simulator exists; skipped elsewhere (e.g. Linux CI).
       "os": ["darwin"],
       "timeoutSeconds": 1800
@@ -970,10 +973,28 @@ in `e2eConfig`:
   one there if the suite reads it. Never ignore the suite's own specs or flows.
   Ignored files are left out of the pass cache too, so a commit that changes
   only those keeps the pass of the commit before it, for CI as well.
+- **What a suite uses.** `paths` can only name folders, so a suite that shares a
+  package with other apps runs for every change to it. `inputs` is a command that
+  looks closer: `"inputs": ["node", "scripts/suite-inputs.mjs", "mobile"]`. It
+  runs from the repository's root with a git tree as its last argument, and prints
+  what the suite tests in that tree, `<name>\t<digest>` per line. A name is a file,
+  or `<file>#<part>` for a part of one, such as one export. When a staged file is
+  under the suite's `paths`, pre-commit runs it for `HEAD` and for what is staged,
+  and the suite runs only if the two lists differ. Its recorded passes then go by
+  the list too, so one list decides both. The command must read the tree
+  (`git ls-tree`, `git cat-file`), not the working copy, and exit non-zero for
+  anything it cannot follow: whenever it fails, prints nothing or takes over 3
+  minutes, the suite goes by its `paths` and the log says why. Suites with the
+  same command share one run of it. The suite is skipped for what the command
+  leaves out, so when in doubt it must list more, not less.
 - **Why a suite runs.** The check first prints a line for each suite, such as
   `ℹ End-to-end tests mobile runs for: apps/mobile (6 files), packages/backend (9 files); 3 ignored`,
   or `does not run: no matching files`. The commit queue dashboard shows it on
-  the suite's step, and before the suite starts too.
+  the suite's step, and before the suite starts too. For a suite with `inputs` it
+  also counts the changed files the suite does not use (`packages/backend (1 file);
+  4 not used by it, 3 ignored`) and names the first few inputs that changed. One
+  that does not run (`it uses nothing changed in packages/backend (3 files)`) says
+  so as the run starts, and the dashboard takes it off the list.
 - **Label.** `"label": "iOS"` is what the log and the commit queue dashboard show
   for a suite instead of its `name` (`End-to-end tests iOS` for the suite
   `mobile`). The name stays its identity: passes, GitHub statuses, `startAfter`,

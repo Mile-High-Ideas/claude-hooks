@@ -27,8 +27,8 @@ func stagedTree() (string, error) {
 	return strings.TrimSpace(string(output)), nil
 }
 
-// e2ePassKey identifies what a suite tests: its own config and the staged
-// content of each of its paths. A run with the same key tests the same thing.
+// e2ePassKey identifies what a suite tests: its own config and what it
+// lists as its inputs, or else the staged content of each of its paths. A run with the same key tests the same thing.
 func e2ePassKey(suite E2ESuite, tree string) (string, error) {
 	// What it is called on the dashboard is no part of what it tests.
 	suite.Label = ""
@@ -38,6 +38,12 @@ func e2ePassKey(suite E2ESuite, tree string) (string, error) {
 	}
 	hash := sha256.New()
 	hash.Write(config)
+	if len(suite.Inputs) > 0 {
+		if inputs, err := e2eInputs.read(suite, tree); err == nil {
+			_, _ = fmt.Fprintf(hash, "\ninputs=%s", inputs.key()) // hash.Hash writes never fail
+			return hex.EncodeToString(hash.Sum(nil)), nil
+		}
+	}
 	for _, path := range suite.Paths {
 		object, err := suiteContent(suite, tree, strings.TrimSuffix(path, "/"))
 		if err != nil {

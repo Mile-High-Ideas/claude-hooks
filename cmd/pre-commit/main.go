@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -609,6 +610,9 @@ func run() error {
 			defer asyncWg.Done()
 			defer finish()
 			if configKey == "e2e" {
+				if !allFiles {
+					announceUnusedE2E(os.Stdout, stagedFiles, withNamedSuites(config.E2E, e2eSuites), runtime.GOOS)
+				}
 				waitForE2EStart(os.Stdout, signals, e2eStartAfter(config))
 			}
 			collectResult(configKey, runCheck(os.Stdout, displayName, configKey, fn))
