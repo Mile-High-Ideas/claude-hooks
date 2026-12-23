@@ -112,7 +112,7 @@ just clean          # remove what was built
 just outdated       # packages and Go modules with a newer version
 ```
 
-The commit hook (`.githooks/pre-commit`) runs this repository's own `pre-commit`, the checks of `web/` when it changed, and `go test ./...` here and on a Linux worker.
+The commit hook (`.githooks/pre-commit`) runs this repository's own `pre-commit`, the checks of `web/` when it changed, and `go test ./...`. The tests also run on Linux for every pull request.
 
 The commit queue's dashboard page is a React app in `web/`, built with bun apart from the Go code. `just web` shows a change to it in the running dashboard without a new binary; see [Changing the page](docs/commit-queue.md#changing-the-page).
 

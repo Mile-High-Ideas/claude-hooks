@@ -11,6 +11,7 @@ export const TEXT_TAIL_BYTES = 1 << 20
 const STEP_FOLDERS: Record<string, string> = {
   "End-to-end tests": "e2e",
   Oracles: "oracles",
+  "Go linting": "go-lint",
   "SRP compliance": "srp",
   "Next image refs": "next-image",
   "Next link check": "next-link",

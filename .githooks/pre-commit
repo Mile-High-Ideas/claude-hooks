@@ -14,9 +14,11 @@
 #      Then, when web/ is staged, lint, type check and test the page.
 #   3. Run `go test ./...` — the binary's `tests` feature targets JS
 #      package-manager workspaces and isn't viable for a Go repo.
-#   4. At the same time, run the same `go test ./...` on a Linux worker
-#      from the claude-hooks worker pool (.githooks/linux-tests.sh), as CI
-#      does on ubuntu-latest.
+#      Linux is left to the pull request's checks (.github/workflows/test.yml):
+#      a commit runs on this machine only, where the queue has a slot for it.
+#
+# Each of these is a step with a report of its own, in the format pre-commit
+# prints, so that the commit queue's dashboard shows them.
 
 set -euo pipefail
 
@@ -28,23 +30,38 @@ built="$(mktemp -d -t pre-commit-build.XXXXXX)"
 trap 'rm -rf "$built"' EXIT
 go build -o "$built/pre-commit" ./cmd/pre-commit/
 
-echo "→ Running pre-commit checks"
-"$built/pre-commit"
+# pre-commit makes a folder of its own below .parts; the dashboard reads both
+# as one report (internal/queuedash/report_parts.go).
+branch=$(git rev-parse --abbrev-ref HEAD)
+report_dir="analysis-reports/${branch//\//-}_$(date +%Y%m%d_%H%M%S)"
+echo "📁 Reports will be written to: $report_dir"
+
+# step <name> <report folder> <command...>: runs the command as a step. Its
+# output goes to the report, and is printed only if it fails, behind a bar: a
+# failed test prints made-up step lines, which must not read as real ones.
+step() {
+    local name="$1" out="$report_dir/$2" began=$SECONDS status=0
+    shift 2
+    mkdir -p "$out"
+    echo "  ▶ $(date +%T) $name"
+    "$@" >"$out/fullreport.txt" 2>&1 || status=$?
+    if [ "$status" -eq 0 ]; then
+        echo "  ✅ $name ($(date +%T), $((SECONDS - began))s)"
+        return 0
+    fi
+    echo "  ❌ $name ($(date +%T), $((SECONDS - began))s)"
+    grep -vE '^ok +|\[no test files\]$' "$out/fullreport.txt" >"$out/findings.txt" || true
+    sed 's/^/  | /' "$out/findings.txt"
+    echo "  Full report: $out/fullreport.txt"
+    return "$status"
+}
+
+"$built/pre-commit" --report-dir "$report_dir/.parts/pre-commit"
 
 if ! git diff --cached --quiet -- web; then
-    echo "→ Checking the dashboard page (just web-check)"
-    just web-check
+    step "Dashboard page" dashboard-page just web-check
 fi
 
-# The same tests on a Linux worker, as CI runs them on ubuntu-latest, at the
-# same time as this machine's run. linux-tests.sh snapshots the index, so it
-# keeps git's variables.
-echo "→ Running go test ./... on Linux (.githooks/linux-tests.sh)"
-linux_log="$(mktemp -t linux-tests.XXXXXX)"
-"$repo_root/.githooks/linux-tests.sh" >"$linux_log" 2>&1 &
-linux_pid=$!
-
-echo "→ Running go test ./..."
 # The hook inherits GIT_INDEX_FILE (and GIT_DIR in a worktree) for the
 # commit being made. Tests that build throwaway repos with plain `git`
 # would inherit them too and stage their fixtures into this commit
@@ -61,13 +78,4 @@ done
 while IFS= read -r var; do
     unset_env+=(-u "$var")
 done < <(git rev-parse --local-env-vars)
-local_status=0
-env "${unset_env[@]}" go test ./... || local_status=$?
-
-linux_status=0
-wait "$linux_pid" || linux_status=$?
-echo "→ go test ./... on Linux:"
-cat "$linux_log"
-rm -f "$linux_log"
-[ "$local_status" -eq 0 ] || exit "$local_status"
-exit "$linux_status"
+step "Go tests" go-tests env "${unset_env[@]}" go test ./...
