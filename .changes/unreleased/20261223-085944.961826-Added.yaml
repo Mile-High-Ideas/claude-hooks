@@ -1,3 +1,0 @@
-kind: Added
-body: A suite can say that it is waiting for something other runs use too, such as the only emulator of a machine, by keeping the file named in `E2E_WAITING`; that time counts towards none of its limits
-time: 2026-12-23T08:59:44.961826-07:00
