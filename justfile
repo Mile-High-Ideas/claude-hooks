@@ -18,7 +18,7 @@ default:
 setup-hooks:
     git config core.hooksPath .githooks
     @echo "✓ Pre-commit hook installed."
-    @echo "  Each commit will rebuild bin/pre-commit, run it against"
+    @echo "  Each commit will build pre-commit, run it against"
     @echo "  .pre-commit.json (goLint + changelog), and run go test ./..."
 
 # Build all binaries

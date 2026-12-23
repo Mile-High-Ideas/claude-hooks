@@ -484,6 +484,7 @@ commit-queue run --target m1-ci issue-12 <worktree> -F msg.txt   # from the star
 
 A run that has started keeps its target: a pin applies only while the run
 waits.
+
 ## Dashboard
 
 ```bash
@@ -508,7 +509,7 @@ Some things the sheets say:
 - **Steps without a result:** a step whose log never says how it ended shows as ended (grey, no time) once its group or its run has ended, and is left out of the typical times. Checks run at the same time, so another check ending does not end it.
 - **Why a suite runs:** each e2e suite's step says which of its paths the commit changed and how many files, such as "apps/mobile (6 files), packages/backend (9 files); 3 ignored" (see `ignore` in [pre-commit](pre-commit.md#end-to-end-tests)).
 - **Upcoming steps:** the checks a running commit has still to do come from the repository's newest finished run and from the run's own `.pre-commit.json`: a check its config turned off, and an e2e or oracle suite whose paths the commit does not touch, are left out, and a check that has never run is listed with no time estimate. Per-app steps (`Tests web`) come from the older run only.
-- **Reports:** every run whose pre-commit announced a report folder (`Reports will be written to: …`) has a Reports tab: its `analysis-reports/<branch>_<stamp>/` folder grouped by check, opened on the first check that wrote `findings.txt`. Text shows inline (the last 1 MB of a long one, terminal colors stripped), screenshots and videos are previewed, HTML reports open in a sandboxed frame. A step has its own report button once its report is written, red when it wrote findings. While a run is going the file list reloads every few seconds, and a folder that is not there yet reads "Reports are still on their way from <runner>" (a remote run, whose reports its runner copies back) instead of "no longer exists". The folder is read where the run left it, so a removed worktree takes its reports with it.
+- **Reports:** every run whose pre-commit announced a report folder (`Reports will be written to: …`) has a Reports tab: its `analysis-reports/<branch>_<stamp>/` folder grouped by check, opened on the first check that wrote `findings.txt`. Text shows inline (the last 1 MB of a long one, terminal colors stripped), screenshots and videos are previewed, HTML reports open in a sandboxed frame. A step has its own report button once its report is written, red when it wrote findings. While a run is going the file list reloads every few seconds, and a folder that is not there yet reads "Reports are still on their way from <runner>" (a remote run, whose reports its runner copies back) instead of "no longer exists". A run whose checks are split between this machine and a worker can give each part a folder of its own, `<report folder>/.parts/<part>/<branch>_<stamp>/`, and move their checks up into the report folder at the end; the parts are read as one report, also after a run that failed before it moved them. The folder is read where the run left it, so a removed worktree takes its reports with it.
 
 ### Changing the page
 
@@ -520,7 +521,7 @@ just web-dev    # or edit it with live reload, on http://localhost:5173
 just web-check  # format, lint, types and tests
 ```
 
-`just web` puts the page in `~/.local/share/commit-queue/dashboard` (`--page` or `COMMIT_QUEUE_DASHBOARD_PAGE` for another folder). A release has the page of its commit built in. The server serves whichever was built last, so a new release replaces an older `just web`. `just web-dev` sends its calls to the running dashboard: its buttons act on real runs.
+`just web` puts the page in `~/.local/share/commit-queue/dashboard` (`--page` or `COMMIT_QUEUE_DASHBOARD_PAGE` for another folder). A release has the page of its commit built in. The server serves whichever was built last, so a new release replaces an older `just web`. The changelog sheet says which build of the page and of the server are running. `just build` and `just commit-queue` build the page in too when bun is installed; a plain `go build` has only a placeholder. `just web-dev` sends its calls to the running dashboard: its buttons act on real runs.
 
 A change to the API and the page together still needs both: an older server answers a newer page until it is updated.
 

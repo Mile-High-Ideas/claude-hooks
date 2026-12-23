@@ -65,7 +65,7 @@ Add to your Claude Code config:
   "hooks": [
     {
       "event": "PostToolUse",
-      "command": "/Volumes/Developer/code/shared/claude-hooks/smart-test/smart-test"
+      "command": "/path/to/claude-hooks/bin/smart-test"
     }
   ]
 }

@@ -80,6 +80,8 @@ git -C "$dir" fetch -q origin "+$ref:refs/linux-tests/current" &&
   git -C "$dir" clean -fdq || exit 1
 cd "$dir" || exit 1
 worker_apply_slot_limits "$slots"
+# ssh passes the run's skips on; they are not for the tests.
+unset COMMIT_QUEUE_SKIP
 # In a control group with a ceiling on processes, memory and time, so a test
 # that starts processes without end stops itself and not the worker, and
 # nothing it started outlives it, whatever session it moved to.

@@ -5,9 +5,11 @@
 # (sets core.hooksPath to .githooks)
 #
 # Steps:
-#   1. Rebuild bin/pre-commit so the hook always reflects the staged code,
-#      not whatever was last built.
-#   2. Run bin/pre-commit, which reads .pre-commit.json and enforces the
+#   1. Build pre-commit so the hook always reflects the staged code, not
+#      whatever was last built. It goes in a temporary folder: ~/.local/bin
+#      can link to this checkout's bin/, whose pre-commit every other
+#      repository's commits run.
+#   2. Run it, which reads .pre-commit.json and enforces the
 #      enabled features (currently goLint + changelog).
 #      Then, when web/ is staged, lint, type check and test the page.
 #   3. Run `go test ./...` — the binary's `tests` feature targets JS
@@ -21,11 +23,13 @@ set -euo pipefail
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
-echo "→ Rebuilding bin/pre-commit"
-go build -o bin/pre-commit ./cmd/pre-commit/
+echo "→ Building pre-commit"
+built="$(mktemp -d -t pre-commit-build.XXXXXX)"
+trap 'rm -rf "$built"' EXIT
+go build -o "$built/pre-commit" ./cmd/pre-commit/
 
 echo "→ Running pre-commit checks"
-./bin/pre-commit
+"$built/pre-commit"
 
 if ! git diff --cached --quiet -- web; then
     echo "→ Checking the dashboard page (just web-check)"
@@ -46,12 +50,19 @@ echo "→ Running go test ./..."
 # would inherit them too and stage their fixtures into this commit
 # (032daa4 committed apps/web/a.ts, docs/readme.md and package.json that
 # way), so the tests run without git's local variables.
-unset_git_env=()
+#
+# Nor do they get what commit-queue tells a run's checks. Tests of pre-commit
+# would add their made-up steps to the run's own steps file, which the dashboard
+# shows as failed checks, and a skip asked of the run would skip theirs.
+unset_env=()
+for var in COMMIT_QUEUE_{RUN,CONTROL,WHERE_FILE,STEPS_FILE,SKIP,TARGET}; do
+    unset_env+=(-u "$var")
+done
 while IFS= read -r var; do
-    unset_git_env+=(-u "$var")
+    unset_env+=(-u "$var")
 done < <(git rev-parse --local-env-vars)
 local_status=0
-env "${unset_git_env[@]}" go test ./... || local_status=$?
+env "${unset_env[@]}" go test ./... || local_status=$?
 
 linux_status=0
 wait "$linux_pid" || linux_status=$?

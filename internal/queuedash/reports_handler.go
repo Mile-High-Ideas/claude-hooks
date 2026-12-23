@@ -30,7 +30,7 @@ func (d *Dashboard) findRun(id string) (Run, bool) {
 	return d.history.Get(id)
 }
 
-// reportDirFor is the report folder of the run with id.
+// reportDirFor is the report folder of the run with id, that of all its parts.
 func (d *Dashboard) reportDirFor(id string) (string, error) {
 	run, ok := d.findRun(id)
 	if !ok {
@@ -39,7 +39,7 @@ func (d *Dashboard) reportDirFor(id string) (string, error) {
 	if run.ReportDir == nil || *run.ReportDir == "" {
 		return "", errNoReport
 	}
-	return *run.ReportDir, nil
+	return wholeReportDir(*run.ReportDir), nil
 }
 
 var errUnknownRun = errors.New("no such run")

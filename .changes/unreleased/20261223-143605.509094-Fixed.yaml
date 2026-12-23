@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'A commit whose checks run on two machines shows the reports of both: its checks on this Mac, such as a failed iOS suite, had no report button, and when it failed its Reports tab lacked them for good'
+time: 2026-12-23T14:36:05.509094-07:00

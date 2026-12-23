@@ -343,8 +343,7 @@ Returns the first match found. If none exist, uses the current working directory
 Run tests with:
 
 ```bash
-cd /Volumes/Developer/code/shared/claude-hooks/changelog-add
-go test -v
+go test ./cmd/changelog-add
 ```
 
 Test coverage includes:

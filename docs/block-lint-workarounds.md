@@ -203,8 +203,7 @@ This produces `bin/block-lint-workarounds` from the repo root.
 Run the comprehensive test suite:
 
 ```bash
-cd /Volumes/Developer/code/shared/claude-hooks/block-lint-workarounds
-go test -v
+go test ./cmd/block-lint-workarounds
 ```
 
 The test suite includes:
