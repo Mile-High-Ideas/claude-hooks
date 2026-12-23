@@ -15,7 +15,6 @@ import (
 type pinnedWaiter struct {
 	q    *Queue
 	ref  RunRef
-	stop context.CancelFunc
 	slot chan Slot
 
 	mu   sync.Mutex
@@ -28,13 +27,16 @@ func startPinned(t *testing.T) *pinnedWaiter {
 	q.remotes = func() []Remote { return []Remote{{Name: "tower-ci", Label: "Tower", Slots: 0, Available: true}} }
 	q.source = "the dashboard"
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	w := &pinnedWaiter{q: q, ref: RunRef{Name: "pinned", Repo: "/repo"}, stop: cancel, slot: make(chan Slot, 1)}
+	over := make(chan struct{})
+	w := &pinnedWaiter{q: q, ref: RunRef{Name: "pinned", Repo: "/repo"}, slot: make(chan Slot, 1)}
 	if err := q.SetControlTarget(w.ref, "tower-ci"); err != nil {
 		t.Fatal(err)
 	}
 	waiting := make(chan struct{})
+	// The queue's folder is removed after this, so nothing may write there then.
+	t.Cleanup(func() { cancel(); <-over })
 	go func() {
+		defer close(over)
 		slot, err := q.Acquire(ctx, Caller{
 			Name: w.ref.Name, Repo: w.ref.Repo, PID: 100, Scheduled: true,
 			OnPin: func(p Pin) { w.mu.Lock(); w.pins = append(w.pins, p); w.mu.Unlock() },
