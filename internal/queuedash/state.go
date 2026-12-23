@@ -1,6 +1,10 @@
 package queuedash
 
-import "sort"
+import (
+	"maps"
+	"slices"
+	"sort"
+)
 
 // PendingSteps returns the step names a running commit has not reached yet:
 // those of the repository's newest run in history with real steps, in its
@@ -31,6 +35,9 @@ func PendingSteps(run Run, history []Run) []string {
 		for _, name := range run.Plan.steps {
 			add(name)
 		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(run.slotHolders)) {
+		add(name)
 	}
 	return pending
 }
@@ -148,7 +155,7 @@ func runningView(run Run, nowMs int64, history []Run, cache *typicalCache) Runni
 	pendingNames := PendingSteps(run, history)
 	pending := make([]PendingStep, 0, len(pendingNames))
 	for _, name := range pendingNames {
-		pending = append(pending, PendingStep{Name: name, Label: run.labelFor(name), TypicalMs: typical[name], Where: pendingWhere(run.Where, name), Reason: run.Plan.reasonFor(name)})
+		pending = append(pending, PendingStep{Name: name, Label: run.labelFor(name), TypicalMs: typical[name], Where: pendingWhere(run.Where, name), Reason: run.Plan.reasonFor(name), SlotHolders: run.slotHolders[name]})
 	}
 	return RunningView{
 		Run:       run,

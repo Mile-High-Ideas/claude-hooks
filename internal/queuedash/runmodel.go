@@ -72,6 +72,7 @@ func BuildRun(in RunInput) Run {
 		Requeues:         parsed.Requeues,
 		SkippedOnRequest: parsed.SkippedOnRequest,
 		ChecksSkipped:    parsed.ChecksSkipped,
+		slotHolders:      parsed.SlotHolders,
 		Steps:            steps,
 		Where:            in.Where,
 	})

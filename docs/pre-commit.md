@@ -910,18 +910,21 @@ in `e2eConfig`:
   "lockFile": "~/.local/state/claude-hooks/e2e.lock", // default
   "slots": 0, // default 0: one suite at a time
   "parallel": false, // default false: this commit's suites run in turn
-  "lockWaitSeconds": 1800, // default 1800, for the whole check
+  "lockWaitSeconds": 21600, // default 6 hours, for each suite
   "cachePasses": false // default false
 }
 ```
 
 - **One at a time, by default.** Suites usually bind fixed ports (a dev
   server, a local database), so every suite on the machine, in every repo and
-  worktree, takes the same lock first and waits for it, up to
-  `lockWaitSeconds`. Two commits in the commit queue's two slots therefore run
-  their suites in turn. The wait is one budget for the whole check: once a
-  suite has used it up, the suites after it fail on their first try instead
-  of each waiting again.
+  worktree, takes the same lock first and waits for it. Two commits in the
+  commit queue's two slots therefore run their suites in turn.
+- **Waiting.** Suites that wait for a lock or slot are served first come, first
+  served, across every repo and worktree. The wait does not count towards
+  `timeoutSeconds`. `lockWaitSeconds`, 6 hours by default and counted for each
+  suite, is only a safety net; a suite that reaches it fails and names who held
+  the slots. While a suite waits, the log and the dashboard say so: `⏳ End-to-end
+  tests mobile waits for an e2e slot, held by sr-245 (portal), crm-reach (web)`.
 - **Slots.** A repo whose suites can derive their ports (and simulators, and
   anything else they bind) from a number sets `"slots": N`. Up to N suites
   then run at once: each takes the first free of `e2e-slot-1.lock` to
@@ -935,7 +938,7 @@ in `e2eConfig`:
   slowest suite rather than the sum of them. Each suite still takes its own
   slot, so set `slots` to at least the number of suites one commit can run
   (times the commit queue's parallel commits, for full overlap); a suite that
-  finds no free slot waits out of the same `lockWaitSeconds` budget. Every
+  finds no free slot waits for one. Every
   suite runs to its end even when another fails, and failures are reported in
   config order. Turn it on only when the suites' ports, simulators and build
   outputs are all per slot, and the machine has the cores for them at once.

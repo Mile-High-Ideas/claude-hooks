@@ -164,33 +164,27 @@ func TestCheckE2EPassesTheChangedFiles(t *testing.T) {
 	}
 }
 
-func TestCheckE2EWaitsForTheLockOncePerCheck(t *testing.T) {
+// One suite's wait does not come out of the next one's.
+func TestCheckE2EWaitsForTheLockForEachSuite(t *testing.T) {
 	lockFile := filepath.Join(t.TempDir(), "e2e.lock")
 	held, _, err := waitForE2ELock(&bytes.Buffer{}, []string{lockFile}, time.Now().Add(time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = held.Close() }()
 	config := E2EConfig{
 		LockFile:        lockFile,
 		LockWaitSeconds: 1,
 		Suites: []E2ESuite{
 			{Name: "web", Paths: []string{"apps/"}, Command: "true"},
 			{Name: "ios", Paths: []string{"apps/"}, Command: "true"},
-			{Name: "android", Paths: []string{"apps/"}, Command: "true"},
 		},
 	}
+	time.AfterFunc(1500*time.Millisecond, func() { _ = held.Close() })
 
-	started := time.Now()
 	err = checkE2E(&bytes.Buffer{}, []string{"apps/a.ts"}, false, config)
 
-	if err == nil {
-		t.Fatal("expected the held lock to fail the check")
-	}
-	// One 1s wait, rounded up to the 2s retry interval. Per-suite waits
-	// would take three times that.
-	if elapsed := time.Since(started); elapsed > 4*time.Second {
-		t.Errorf("took %s: each suite waited for the lock on its own", elapsed)
+	if err == nil || !strings.Contains(err.Error(), "web: waited ") || strings.Contains(err.Error(), "ios:") {
+		t.Errorf("err = %v, want web to run out of its second and ios to get the lock in its own", err)
 	}
 }
 

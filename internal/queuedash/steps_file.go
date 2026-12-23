@@ -39,6 +39,9 @@ func addStepsNotLogged(log *ParsedLog, steps string) {
 	for step, label := range early.Labels {
 		log.label(step, label)
 	}
+	for step, holders := range early.SlotHolders {
+		log.waitsForSlot(step, holders)
+	}
 	for _, step := range early.Steps {
 		if !logged[step.Name] {
 			log.Steps = append(log.Steps, step)
