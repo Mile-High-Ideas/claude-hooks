@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'An e2e suite that waits for a slot no longer fails its commit after 30 minutes: the wait is counted for each suite, 6 hours by default (`lockWaitSeconds`), and does not use up any time limit'
-time: 2026-12-22T22:56:46.824309-07:00

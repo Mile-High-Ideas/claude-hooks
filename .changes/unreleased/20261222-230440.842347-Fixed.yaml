@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'Lint no longer fails on GitHub Actions with "findings that could not be parsed": oxlint picked its output format from the environment, and `pre-commit` now names it'
-time: 2026-12-22T23:04:40.842347-07:00
