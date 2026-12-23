@@ -115,8 +115,97 @@ it("says why an action failed", async () => {
   refusal = "the run has ended"
   const sheet = await openRunning({})
   await userEvent.click(sheet.getByRole("button", { name: "Pause one" }))
-  expect(await screen.findByText("Could not pause one")).toBeTruthy()
-  expect(screen.getByText("the run has ended")).toBeTruthy()
+  expect(await sheet.findByText("Could not pause one")).toBeTruthy()
+  expect(sheet.getByText("the run has ended")).toBeTruthy()
+})
+
+it("keeps a refused stop with its run until it is put away", async () => {
+  refusal = "the owner is not a commit-queue runner"
+  const sheet = await openRunning({})
+  await userEvent.click(sheet.getByRole("button", { name: "Stop one" }))
+  await userEvent.click(
+    sheet.getByRole("button", { name: "Confirm: Stop one" })
+  )
+  expect(await sheet.findByText("Could not stop one")).toBeTruthy()
+  expect(sheet.queryByText(/^stopping/)).toBeNull()
+  await userEvent.keyboard("{Escape}")
+  expect(await screen.findByText("action failed")).toBeTruthy()
+  const again = await openSheet("one")
+  await userEvent.click(again.getByRole("button", { name: "Dismiss" }))
+  expect(again.queryByText("Could not stop one")).toBeNull()
+})
+
+it("shows a run as stopping as soon as the stop is sent", async () => {
+  const sheet = await openRunning({})
+  await userEvent.click(sheet.getByRole("button", { name: "Stop one" }))
+  await userEvent.click(
+    sheet.getByRole("button", { name: "Confirm: Stop one" })
+  )
+  expect(await sheet.findByText(/^stopping/)).toBeTruthy()
+  expect(
+    sheet.getByRole<HTMLButtonElement>("button", { name: "Stop one" }).disabled
+  ).toBe(true)
+})
+
+it("says since when a run is stopping, and lets a long one be asked again", async () => {
+  const sheet = await openRunning({ stopAskedAt: 10000 - 45000 })
+  expect(sheet.getByText(/^stopping 45/)).toBeTruthy()
+  expect(
+    sheet.getByRole<HTMLButtonElement>("button", { name: "Stop one" }).disabled
+  ).toBe(false)
+})
+
+it("tells a stop from a trip back in line", async () => {
+  const sheet = await openRunning({ stopAskedAt: 8000, goingBack: true })
+  expect(sheet.getByText("going back in line 2.0s")).toBeTruthy()
+})
+
+it("says that nothing was done when the second click does not come", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const sheet = await openRunning({})
+    await userEvent.click(sheet.getByRole("button", { name: "Stop one" }))
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(
+      sheet.getByRole("button", { name: "Confirm: Stop one" })
+    ).toBeTruthy()
+    await vi.advanceTimersByTimeAsync(1500)
+    expect(
+      sheet.getByText("Stop: not confirmed, nothing was done")
+    ).toBeTruthy()
+    expect(posts).toEqual([])
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+// A click is lost when a redraw replaces the button between press and release.
+it("keeps a button, and its confirm step, through a redraw", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const sheet = await openRunning({})
+    const poll = async () => {
+      const calls = vi.mocked(fetch).mock.calls.length
+      await vi.advanceTimersByTimeAsync(2100)
+      expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(calls)
+    }
+    for (const name of [
+      "Pause one",
+      "Stop one",
+      "Back in line: one",
+      "Skip all checks: one",
+    ]) {
+      const button = sheet.getByRole("button", { name })
+      await poll()
+      expect(sheet.getByRole("button", { name })).toBe(button)
+    }
+    const stop = sheet.getByRole("button", { name: "Stop one" })
+    await userEvent.click(stop)
+    await poll()
+    expect(sheet.getByRole("button", { name: "Confirm: Stop one" })).toBe(stop)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 it("skips one step", async () => {

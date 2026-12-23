@@ -210,6 +210,7 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 		OnResume: func() {
 			say(log, "[run-commit] resumed at %s: no longer on hold\n", time.Now().Format("15:04:05"))
 		},
+		OnPin: func(p commitqueue.Pin) { sayPin(log, ref.Name, p) },
 	}
 	slot, err := q.Acquire(ctx, caller,
 		func(position int) {
@@ -228,6 +229,7 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 	}
 	if err != nil {
 		say(log, "[commit-queue] %s gave up waiting: %v\n", ref.Name, err)
+		sayWhoStopped(q, ref, log)
 		return signalExitCode(ctx, 1), done
 	}
 	say(log, "[commit-slot] %s holds slot-%d from %s\n", ref.Name, slot.Number, time.Unix(0, slot.StartedAt).Format("15:04:05"))
@@ -280,12 +282,23 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 // trip back in line if a requeue asked for the stop.
 func stoppedCode(ctx context.Context, q *commitqueue.Queue, ref commitqueue.RunRef, code int, log io.Writer) (int, commitqueue.Requeued) {
 	code = signalExitCode(ctx, code)
+	sayWhoStopped(q, ref, log)
 	asked, err := q.TakeRequeue(ref)
 	if err != nil {
 		say(log, "[run-commit] could not read the requeue request: %v\n", err)
 		return code, commitqueue.Requeued{}
 	}
 	return code, asked
+}
+
+// sayWhoStopped tells, in the run's log, from where and when its stop was asked.
+// A signal from elsewhere, such as Ctrl-C, was not asked through the queue.
+func sayWhoStopped(q *commitqueue.Queue, ref commitqueue.RunRef, log io.Writer) {
+	ctl, err := q.ReadControl(ref)
+	if err != nil || ctl.StopAt == 0 {
+		return
+	}
+	say(log, "[run-commit] the stop was asked from %s at %s\n", ctl.StopBy, time.UnixMilli(ctl.StopAt).Format("15:04:05"))
 }
 
 // freeSlot frees the run's slot and says so.

@@ -48,5 +48,8 @@ func (q *Queue) SetControlTarget(ref RunRef, target string) error {
 	if target == TargetAuto {
 		target = ""
 	}
-	return q.UpdateControl(ref, func(ctl *RunControl) { ctl.Target = target })
+	at := q.now().UnixMilli()
+	return q.UpdateControl(ref, func(ctl *RunControl) {
+		ctl.Target, ctl.TargetBy, ctl.TargetAt = target, q.source, at
+	})
 }

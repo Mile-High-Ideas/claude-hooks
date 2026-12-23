@@ -11,6 +11,7 @@ import {
   RepoTag,
   RequeuedBadge,
   SkippingBadge,
+  StoppingBadge,
   TestModeBadge,
 } from "@/components/dashboard/run-badges"
 import { useDashboard } from "@/components/dashboard/dashboard-context"
@@ -40,6 +41,7 @@ export function RunningSummary({ run }: { run: RunningRun }) {
           <ToneBadge tone="failure">a step failed</ToneBadge>
         )}
         <PausedBadge pausedAt={run.pausedAt} nowMs={state.generatedAt} />
+        <StoppingBadge run={run} nowMs={state.generatedAt} />
         <SkippingBadge run={run} />
         <E2ESkippedBadge skip={run.e2eSkip} />
         <RequeuedBadge times={run.requeues} />

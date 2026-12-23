@@ -4,7 +4,9 @@ import { Hint } from "@/components/dashboard/hint"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
-const ARMED_MS = 4000
+/** How long the second click may take, and how long it says that none came. */
+const ARMED_MS = 10000
+const EXPIRED_MS = 10000
 
 interface ActionProps {
   label: string
@@ -44,7 +46,10 @@ export function ActionButton({
   )
 }
 
-/** Asks twice: the first click arms it for a few seconds, the second acts. */
+/**
+ * Asks twice: the first click arms it for a few seconds, the second acts. When
+ * no second click comes, it says that nothing was done.
+ */
 export function ConfirmButton({
   label,
   confirmLabel = "Confirm",
@@ -58,30 +63,43 @@ export function ConfirmButton({
   disabled: boolean
   danger?: boolean
 }) {
-  const [armed, setArmed] = useState(false)
+  const [step, setStep] = useState<"idle" | "armed" | "expired">("idle")
+  const armed = step === "armed"
 
   useEffect(() => {
-    if (!armed) return
-    const timer = setTimeout(() => setArmed(false), ARMED_MS)
+    if (step === "idle") return
+    const timer = setTimeout(
+      () => setStep(step === "armed" ? "expired" : "idle"),
+      step === "armed" ? ARMED_MS : EXPIRED_MS
+    )
     return () => clearTimeout(timer)
-  }, [armed])
+  }, [step])
 
   const click = () => {
-    setArmed(!armed)
+    setStep(armed ? "idle" : "armed")
     if (armed) void onAct()
   }
   return (
-    <Hint text={hint}>
-      <Button
-        variant={armed ? "default" : danger ? "destructive" : "outline"}
-        size="sm"
-        aria-label={armed ? `Confirm: ${name}` : name}
-        disabled={disabled}
-        onClick={click}
+    <>
+      <Hint text={hint}>
+        <Button
+          variant={armed ? "default" : danger ? "destructive" : "outline"}
+          size="sm"
+          aria-label={armed ? `Confirm: ${name}` : name}
+          disabled={disabled}
+          onClick={click}
+        >
+          {armed ? confirmLabel : label}
+        </Button>
+      </Hint>
+      {/* Last in the row, so that no button moves under the pointer. */}
+      <span
+        role="status"
+        className="order-last self-center text-xs text-warning empty:hidden"
       >
-        {armed ? confirmLabel : label}
-      </Button>
-    </Hint>
+        {step === "expired" && `${label}: not confirmed, nothing was done`}
+      </span>
+    </>
   )
 }
 

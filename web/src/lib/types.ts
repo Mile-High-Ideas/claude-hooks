@@ -84,6 +84,9 @@ export interface Run {
   skipChecksAsked?: boolean
   checksSkipped?: boolean
   pausedAt?: number
+  /** When someone asked it to stop; goingBack: to go back in line. */
+  stopAskedAt?: number
+  goingBack?: boolean
   hasE2E?: boolean
   steps: RunStep[]
   where: Where | null

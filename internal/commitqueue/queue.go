@@ -51,6 +51,9 @@ type Options struct {
 	// scheduler counts those runs against the worker's slots, so it never
 	// sends another run to a worker those already fill.
 	WorkerOf func(Slot) string
+	// Source is what a change made through this queue is put down to in the
+	// run's log, such as "the dashboard".
+	Source string
 	// Now and ProcessAlive are replaced in tests.
 	Now          func() time.Time
 	ProcessAlive func(pid int) bool
@@ -66,6 +69,7 @@ type Queue struct {
 	processAlive func(pid int) bool
 	remotes      func() []Remote
 	workerOf     func(Slot) string
+	source       string
 }
 
 // Ticket is a caller waiting for a slot.
@@ -156,6 +160,10 @@ type Caller struct {
 	// OnResume, if set, is called once when that hold is lifted. It must not
 	// call the queue.
 	OnResume func()
+	// OnPin, if set, is called when the pin of a waiting Scheduled caller
+	// changes, at the latest before Acquire returns its slot, and when the pin
+	// cannot be read.
+	OnPin func(Pin)
 }
 
 func (c Caller) slotPID() int {
@@ -186,6 +194,7 @@ func New(opts Options) (*Queue, error) {
 		processAlive: opts.ProcessAlive,
 		remotes:      opts.Remotes,
 		workerOf:     opts.WorkerOf,
+		source:       opts.Source,
 	}
 	if q.slots <= 0 {
 		q.slots = DefaultSlots

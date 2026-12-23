@@ -1,0 +1,3 @@
+kind: Fixed
+body: 'The findings of a failed e2e suite are the tests that failed, or the build that did, instead of every line with a warning or an error in it'
+time: 2026-12-23T14:40:04.1-07:00

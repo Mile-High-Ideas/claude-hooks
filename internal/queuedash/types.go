@@ -177,6 +177,10 @@ type Run struct {
 	// PausedAt is when someone paused this unfinished run (Unix ms; 0 when
 	// it is not paused): commit-queue pause, or the dashboard.
 	PausedAt int64 `json:"pausedAt,omitempty"`
+	// StopAskedAt is when someone asked this unfinished run to stop (Unix ms),
+	// 0 otherwise. GoingBack is whether it then goes back in line.
+	StopAskedAt int64 `json:"stopAskedAt,omitempty"`
+	GoingBack   bool  `json:"goingBack,omitempty"`
 	// SkippedOnRequest lists the steps the run's log says were skipped
 	// because someone asked (commit-queue skip, --skip-e2e, the dashboard).
 	// Unlike SkipRequested it outlives the run, in the history.

@@ -6,7 +6,9 @@ import {
   PausedBadge,
   RepoTag,
   SkippingBadge,
+  StoppingBadge,
 } from "@/components/dashboard/run-badges"
+import { RunProblemBadge } from "@/components/dashboard/run-problem"
 import { RunRow } from "@/components/dashboard/run-row"
 import { Section } from "@/components/dashboard/section"
 import { StepDot } from "@/components/dashboard/step-dot"
@@ -47,6 +49,8 @@ function RunningRow({
           <WhereBadge where={run.where} />
           {failing && <ToneBadge tone="failure">a step failed</ToneBadge>}
           <PausedBadge pausedAt={run.pausedAt} nowMs={state.generatedAt} />
+          <StoppingBadge run={run} nowMs={state.generatedAt} />
+          <RunProblemBadge run={run} />
           <SkippingBadge run={run} />
           <E2ESkippedBadge skip={run.e2eSkip} />
         </>
