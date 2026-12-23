@@ -496,6 +496,9 @@ commit-queue dashboard --once          # print the bottleneck summary and exit
 The page refreshes every two seconds. It lists each run on one line, and a click on a run opens a sheet with everything about it:
 
 - **Running:** each commit's current step, progress and time in its slot. Its sheet has the actions (Skip e2e, Skip all checks, Pause / Resume, Back in line, Stop) and three tabs. **Checks** lists every step against its typical time, the ones still to come last, each with a skip button. **Timeline** shows when each ran. **Reports** shows the run's report folder. Slots taken with `acquire` show too, though they have no log.
+  What a hook does itself shows as a step when it prints the lines pre-commit prints:
+  `  ▶ 14:05:09 Name` as it starts, then `  ✅ Name (14:05:32, 23s)` or `  ❌ …`.
+  Time after the last step that nothing names is **Finish (hooks, git)**.
 - **Waiting:** the line in serving order. Drag a row to reorder it, or drop it on a running commit to swap them. Its sheet moves it up or down, picks a target with a workers file (see "Targets and scheduling"), skips checks, or cancels it.
 - **Recent:** the newest finished runs. A run's sheet says how it went, which checks wrote findings, its timeline and its reports.
 - **Abandoned:** runs whose runner is gone, when there are any, with a way to clear them.
