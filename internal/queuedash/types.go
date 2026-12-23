@@ -126,7 +126,7 @@ type RunStep struct {
 	Result     StepResult `json:"result"`
 	Note       *string    `json:"note"`
 	// Derived marks a stretch the runner does not stamp: setup before the
-	// first check, and commitlint and git after the last.
+	// first check, and the rest of the hooks and git after the last.
 	Derived bool `json:"derived"`
 	// Where is where this check ran (Where.StepLocation); nil for derived
 	// steps and for runs that have not started.

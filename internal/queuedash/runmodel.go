@@ -18,9 +18,10 @@ const abandonedAfterMs = 2 * 60_000
 // between taking a slot and the first stamped check.
 const SetupStep = "Setup (convex-gen, OpenAPI)"
 
-// FinishStep is the derived step covering commitlint and git after the last
-// stamped check.
-const FinishStep = "Finish (commitlint, git)"
+// FinishStep is the derived step covering what comes after the last stamped
+// check: the rest of the repository's hooks, whatever they do, and git. A hook
+// shows its own work there by printing a step's lines (docs/commit-queue.md).
+const FinishStep = "Finish (hooks, git)"
 
 // clockResolverFunc places an optional "HH:MM:SS" stamp on an instant.
 type clockResolverFunc func(clock *string) *int64
@@ -217,7 +218,7 @@ func setupStep(steps []RunStep, slotAcquiredAt, finishedAt *int64, exitCode *int
 }
 
 // finishStep is the stretch from the last check's end to the exit file.
-// When every check passed but the commit failed, commitlint or git did.
+// When every check passed but the commit failed, another hook or git did.
 func finishStep(steps []RunStep, finishedAt *int64, exitCode *int) *RunStep {
 	last, ok := latestEnd(steps)
 	if !ok || anyResult(steps, StepRunning) {
