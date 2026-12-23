@@ -62,9 +62,9 @@ func TestATimedOutSuitesReportSaysSoFirst(t *testing.T) {
 func TestAnotherFailureKeepsItsFindings(t *testing.T) {
 	reportDir = t.TempDir()
 	t.Cleanup(func() { reportDir = "" })
-	writeFailedSuiteReport("e2e", "portal", "End-to-end: portal", "ok\n1 failed\n", errors.New("exit status 1"))
+	writeFailedSuiteReport("e2e", "portal", "End-to-end: portal", "ok\n[Failed] Sign in (3s)\n", errors.New("exit status 1"))
 	data, err := os.ReadFile(filepath.Join(reportDir, "e2e", "portal", "findings.txt"))
-	if err != nil || !strings.Contains(string(data), "exit status 1\n\n1 failed\n") {
+	if err != nil || !strings.Contains(string(data), "exit status 1\n\n[Failed] Sign in (3s)\n") {
 		t.Errorf("findings: %v\n%s", err, data)
 	}
 }

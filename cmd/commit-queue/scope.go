@@ -151,8 +151,23 @@ func openQueue(worktree string, slotsFlag int) (*commitqueue.Queue, queueConfig,
 		StaleAfter: time.Duration(cfg.StaleMinutes) * time.Minute,
 		Remotes:    poolRemotes(dir),
 		WorkerOf:   slotWorker(dir),
+		Source:     requestSource(os.Args[1:]),
 	})
 	return q, cfg, repo, err
+}
+
+// requestSource is what a change asked through this process is put down to in the
+// run's log: the dashboard's server, or a command.
+func requestSource(args []string) string {
+	for _, arg := range args {
+		if arg == "dashboard" {
+			return "the dashboard"
+		}
+		if !strings.HasPrefix(arg, "-") {
+			break
+		}
+	}
+	return "the command line"
 }
 
 // runsDir holds one repo's run logs and exit files.

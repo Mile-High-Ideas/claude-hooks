@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 
 	"github.com/milehighideas/claude-hooks/internal/commitqueue"
@@ -65,4 +66,22 @@ func targetLabel(pool workerpool.Pool, target string) string {
 		return w.Label
 	}
 	return target
+}
+
+// sayPin tells, in a waiting run's log, where its checks were asked to run
+// instead, from where and when, or that its pin cannot be read.
+func sayPin(log io.Writer, name string, p commitqueue.Pin) {
+	if p.Err != nil {
+		say(log, "[commit-queue] cannot read where %s was asked to run, so it waits until that works: %v\n", name, p.Err)
+		return
+	}
+	pool, err := workerpool.LoadPool(workerpool.DefaultPath())
+	if err != nil {
+		pool = workerpool.Pool{LocalLabel: workerpool.DefaultLocalLabel}
+	}
+	asked := ""
+	if p.By != "" {
+		asked = fmt.Sprintf(", changed from %s at %s", p.By, p.At.Format("15:04:05"))
+	}
+	say(log, "[commit-queue] %s will run on %s%s\n", name, targetLabel(pool, p.Target), asked)
 }

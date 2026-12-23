@@ -20,7 +20,7 @@ import { useQueueActions } from "@/hooks/use-queue-actions"
 import { useQueueState } from "@/hooks/use-queue-state"
 import { useStatsWindow } from "@/hooks/use-stats-window"
 import type { Selection } from "@/lib/selection"
-import type { QueueState } from "@/lib/types"
+import type { QueueState, RunRef } from "@/lib/types"
 
 type OpenSheet = "run" | "stats" | "changelog" | null
 
@@ -77,7 +77,7 @@ function Loading() {
 export function DashboardPage() {
   const [window, setWindow] = useStatsWindow()
   const { state: latest, error, patch } = useQueueState(window)
-  const { actions, busy } = useQueueActions(patch)
+  const { actions, busy, problems, setProblem } = useQueueActions(patch)
   const [sheet, setSheet] = useState<OpenSheet>(null)
   // Kept as the sheet closes, so that it does not empty while it slides out.
   const [selection, setSelection] = useState<Selection | null>(null)
@@ -91,8 +91,16 @@ export function DashboardPage() {
 
   const state = drag?.state ?? latest
   const value = useMemo(
-    () => state && { state, actions, busy, openRun },
-    [state, actions, busy, openRun]
+    () =>
+      state && {
+        state,
+        actions,
+        busy,
+        problems,
+        dismissProblem: (run: RunRef) => setProblem(run, null),
+        openRun,
+      },
+    [state, actions, busy, problems, setProblem, openRun]
   )
   const closeSheet = (open: boolean) => {
     if (!open) setSheet(null)

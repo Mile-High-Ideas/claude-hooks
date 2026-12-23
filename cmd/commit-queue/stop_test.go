@@ -86,7 +86,7 @@ func TestStopEndsARunningCommitAndEverythingUnderIt(t *testing.T) {
 	if exit != "130" {
 		t.Errorf("exit file %q, want 130", exit)
 	}
-	for _, want := range []string{"[run-commit] stopped", "[commit-slot] stopme released slot-1"} {
+	for _, want := range []string{"[run-commit] stopped", "[run-commit] the stop was asked from the command line at ", "[commit-slot] stopme released slot-1"} {
 		if !strings.Contains(log, want) {
 			t.Errorf("log lacks %q:\n%s", want, log)
 		}

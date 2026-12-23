@@ -47,9 +47,12 @@ func (q *Queue) Acquire(ctx context.Context, c Caller, onWait func(position int)
 		c.OnResume = sync.OnceFunc(c.OnResume)
 	}
 	waited := false
+	pin := q.watchPin(ticket, c.OnPin)
 	for {
 		slot, position, reclaimed, err := q.tryGrant(ticket, c)
 		report(reclaimed)
+		// After the grant too: a change can be what made it possible.
+		pin.check(q, ticket)
 		if err != nil {
 			_ = q.dropTicket(ticket)
 			return Slot{}, err

@@ -79,7 +79,10 @@ commit-queue resume issue-12          # let it go on from where it stopped
   under it (SIGTERM, then SIGKILL after 20s), so a check's servers and workers
   do not outlive it, frees the slot and writes exit code 130. Only a
   `commit-queue` process is signalled: a slot taken with `acquire` belongs
-  to a shell, and is refused (use `release`).
+  to a shell, and is refused (use `release`). The request is in the run's
+  control file (`stopAt`, `stopBy`) before the signal is sent: the dashboard
+  shows the run as stopping from it, and the log says from where and when it was
+  asked.
 - **Requeue and swap.** As stop, but the runner goes back in line and runs
   the commit again from the start when served. The log shows
   `[run-commit] requeued: back in line at #N`, and the dashboard starts the

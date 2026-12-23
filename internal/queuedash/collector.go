@@ -186,6 +186,8 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 		run.SkipChecksAsked = ctl.SkipChecks
 		run.Target = ctl.Target
 		run.PausedAt = ctl.PausedAt
+		run.StopAskedAt = ctl.StopAt
+		run.GoingBack = ctl.StopAt > 0 && ctl.RequeueAt > 0
 	}
 	if run.Worktree != nil {
 		run.HasE2E = HasE2E(*run.Worktree)

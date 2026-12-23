@@ -40,10 +40,27 @@ func (q *Queue) Stop(name, repo string) (Stopped, error) {
 	if !isCommitQueueProcess(target.PID) {
 		return Stopped{}, ErrNotARunner
 	}
+	// Before the signal: the runner clears its control file as it exits.
+	ref := RunRef{Name: name, Repo: repo}
+	if err := q.markStopping(ref, q.now().UnixMilli(), q.source); err != nil {
+		return Stopped{}, err
+	}
 	if err := terminate(target.PID); err != nil {
+		_ = q.markStopping(ref, 0, "")
 		return Stopped{}, fmt.Errorf("commitqueue: signal %s (pid %d): %w", name, target.PID, err)
 	}
 	return target, nil
+}
+
+// markStopping records when and from where ref was asked to stop, for the
+// dashboard and the run's log. The first request of several stays; at 0 takes it
+// back.
+func (q *Queue) markStopping(ref RunRef, at int64, by string) error {
+	return q.UpdateControl(ref, func(ctl *RunControl) {
+		if at == 0 || ctl.StopAt == 0 {
+			ctl.StopAt, ctl.StopBy = at, by
+		}
+	})
 }
 
 // stopTarget finds the slot, or failing that the ticket, of name in repo.

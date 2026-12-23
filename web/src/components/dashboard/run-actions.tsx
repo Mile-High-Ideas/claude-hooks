@@ -206,14 +206,25 @@ export function ResumeHeldAction({ run }: { run: WaitingRun }) {
   )
 }
 
+/** How long a stop is given before it can be asked again. */
+const STOP_AGAIN_MS = 30000
+
+/** Whether run was just asked to stop: asking for more would change nothing. */
+function useStopping(run: RunningRun | WaitingRun): boolean {
+  const { state } = useDashboard()
+  const at = "stopAskedAt" in run ? run.stopAskedAt : undefined
+  return Boolean(at) && state.generatedAt - (at ?? 0) < STOP_AGAIN_MS
+}
+
 export function RequeueAction({ run }: { run: RunningRun }) {
   const { actions, busy } = useDashboard()
+  const stopping = useStopping(run)
   return (
     <ConfirmButton
       label="Back in line"
       name={`Back in line: ${run.name}`}
       hint="Abort this commit and put it back in line at #2; it reruns when served. With nothing else waiting that could take its place, it goes back on hold until you resume it."
-      disabled={busy.has(runKey(run))}
+      disabled={stopping || busy.has(runKey(run))}
       onAct={() => actions.requeue(run)}
     />
   )
@@ -230,6 +241,7 @@ export function StopAction({
   hint: string
 }) {
   const { actions, busy } = useDashboard()
+  const stopping = useStopping(run)
   return (
     <ConfirmButton
       label={label}
@@ -237,7 +249,7 @@ export function StopAction({
       confirmLabel={`Confirm ${label.toLowerCase()}`}
       name={`${label} ${run.name}`}
       hint={hint}
-      disabled={busy.has(runKey(run))}
+      disabled={stopping || busy.has(runKey(run))}
       onAct={() => actions.stop(run)}
     />
   )
