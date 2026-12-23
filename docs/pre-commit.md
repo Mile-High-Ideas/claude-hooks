@@ -105,6 +105,7 @@ pre-commit --all-files --skip lint,typecheck,tests,convexValidation,goLint,goTes
 - `--list` - List all available checks
 - `--config <path>` - Path to `.pre-commit.json` config file (defaults to project root)
 - `--report-dir <directory>` - Write detailed analysis reports to this directory
+- `--e2e-suites <name>[,<name>…]` - Run these end-to-end suites — see [End-to-End Tests](#end-to-end-tests)
 
 ### Examples
 
@@ -131,7 +132,8 @@ Run `pre-commit --list` to see all available checks. Currently supported:
 
 | Check               | Purpose                                               |
 | ------------------- | ----------------------------------------------------- |
-| `lintTypecheck`     | ESLint and TypeScript type checking                   |
+| `lint`              | ESLint or oxlint across the affected apps             |
+| `typecheck`         | `tsc` (or `tsgo`) across the affected apps            |
 | `tests`             | Run test suites for affected apps                     |
 | `changelog`         | Validate changelog entries exist                      |
 | `consoleCheck`      | Check for console.log statements                      |
@@ -144,9 +146,19 @@ Run `pre-commit --list` to see all available checks. Currently supported:
 | `testCoverage`      | Check source files have corresponding test files      |
 | `stubTestCheck`     | Ban `expect(true).toBe(true)` stub tests (per-app scoped) |
 | `missingTestsCheck` | Ban source files without co-located `.test.ts(x)` (per-app scoped) |
+| `testQuality`       | Ban tests that only check that an export exists (`toBeDefined`, `typeof`) |
+| `testSubstanceCheck` | Ban tests too thin for their source — see [Test Substance Check](#test-substance-check-testsubstancecheck) |
 | `goLint`            | Go linting (when enabled)                             |
+| `goTests`           | `go test` in the modules of `goTests.modules`         |
+| `goMissingTestsCheck` | Ban Go packages without a `_test.go`                |
 | `convexValidation`  | Convex functions compile (when enabled) — see [modes](#convex-validation-modes) |
+| `convexCheck`       | Convex lint rules on changed files under `appPaths`, blocking on `errorRules`, both in `.convex-lint.json` |
+| `redundantCreatedAtCheck` | Ban `createdAt` fields in Convex schemas (use `_creationTime`) |
+| `dataLayerCheck`    | Ban direct Convex imports where the data layer should be used |
 | `buildCheck`        | Build verification (when enabled)                     |
+| `bundleCheck`       | Run app bundlers (such as `expo export`) without a native compile |
+| `nativeBuild`       | Compile native apps (iOS, Android) whose files changed |
+| `maestroValidation` | Check that the `id:` selectors of Maestro flows exist as `testID`s in the source |
 | `e2e`               | End-to-end suites whose paths changed, one at a time, with a timeout — see [End-to-End Tests](#end-to-end-tests) |
 | `oracles`           | Oracle (property) test suites whose paths changed, as a check of their own — see [Oracles](#oracles) |
 | `nextImageCheck`    | Verify Next.js `public/` asset references resolve (static) |
@@ -273,7 +285,8 @@ The tool uses a `.pre-commit.json` file in the project root. Create this file to
   "sharedPaths": ["packages/", "tsconfig.json", ".eslintrc"],
   "reportDir": "./analysis-reports",
   "features": {
-    "lintTypecheck": true,
+    "lint": true,
+    "typecheck": true,
     "lintStaged": true,
     "fullLintOnCommit": false,
     "tests": true,
@@ -395,6 +408,61 @@ Detects test files whose every `expect()` call is the `expect(true).toBe(true)` 
 ```
 
 Progressive cleanup: start with `appPaths: []` (nothing enforced), clean one app, add it to `appPaths`. Repeat until every app is in the list. Same idiom the `-list-stubs` flag on `validate-test-files` supports for auditing.
+
+#### Test Substance Check (`testSubstanceCheck`)
+
+Compares each source file with its test, for tests that exist but exercise little. All settings are optional:
+
+```jsonc
+"testSubstanceCheckConfig": {
+  "mode": "staged",              // default; "all" walks every app path
+  "appPaths": ["apps/portal"],
+  "excludePaths": [],            // always wins over appPaths
+  "minTestSourceRatio": 0.3,     // test lines / source lines; 0 turns it off
+  "branchToItRatio": 4,          // at most 4 branches per it(); 0 turns it off
+  "minSourceLOCForCheck": 50,    // shorter sources skip those two
+  "requireInteraction": true,    // a React component's test must interact with it
+  "allowTautological": false     // expect(x).toBe(x) is a violation
+}
+```
+
+#### Bundle, native build and Maestro checks
+
+```jsonc
+"bundleCheckConfig": {
+  "apps": ["mobile"],            // names from the top-level "apps"
+  "script": "bundle:check"       // default
+},
+"nativeBuild": {
+  "apps": [{
+    "name": "iOS Maps",
+    "path": "apps/ios",          // staged files under it start the build
+    "dir": "apps/ios",           // where the command runs
+    "command": "xcodebuild",
+    "args": ["-scheme", "Maps", "build"],
+    "extensions": [".swift"]     // only when these change
+  }]
+},
+"maestroValidation": {
+  "flowsDir": "apps/mobile/.maestro/flows",
+  "sourceDirs": ["apps/mobile/app", "packages/mobile-ui/src"],
+  "excludeDirs": []              // added to the built-in ones
+}
+```
+
+#### Go tests and missing Go tests
+
+```jsonc
+"goTests": {
+  "modules": ["."],              // default
+  "affectedOnly": false          // true tests only the folders of staged files
+},
+"goMissingTestsCheckConfig": {
+  "mode": "staged",              // default; "all" checks every package
+  "appPaths": ["cmd", "internal"],
+  "excludePaths": []
+}
+```
 
 #### Missing Tests Check (`missingTestsCheck`)
 
@@ -637,7 +705,8 @@ Set in `lintStagedConfig.env`:
   },
   "sharedPaths": ["packages/", "tsconfig.json"],
   "features": {
-    "lintTypecheck": true,
+    "lint": true,
+    "typecheck": true,
     "tests": true
   }
 }
@@ -672,7 +741,8 @@ pre-commit
   },
   "sharedPaths": ["packages/", "infra/"],
   "features": {
-    "lintTypecheck": true,
+    "lint": true,
+    "typecheck": true,
     "tests": true,
     "changelog": true,
     "srp": true,
@@ -795,6 +865,8 @@ Validates code organization and architecture:
 - File size limits (screens: 100 lines, hooks: 150 lines, components: 200 lines)
 - Types in dedicated `types/` folders
 - No mixed concerns (data fetching + UI + state)
+
+`features.srpStrictOnStaged` makes any violation in a staged file block the commit, also with `warnOnly`; the rest of the repository still only warns. `features.fullSRPOnCommit` checks the whole repository on every commit.
 
 ### Native SRP (`srpNative`)
 
@@ -1219,7 +1291,7 @@ Fix the errors above and try again
 
 4. **Run specific checks**:
    - Use `--check` flag to test individual checks during development
-   - Example: `pre-commit --check lintTypecheck`
+   - Example: `pre-commit --check typecheck`
 
 ## Troubleshooting
 
