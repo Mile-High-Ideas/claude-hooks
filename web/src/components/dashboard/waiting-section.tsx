@@ -2,7 +2,10 @@ import { GripVerticalIcon } from "lucide-react"
 import { useState, type DragEvent } from "react"
 
 import { useDashboard } from "@/components/dashboard/dashboard-context"
-import { E2ESkippedBadge } from "@/components/dashboard/run-badges"
+import {
+  E2EAskedBadge,
+  E2ESkippedBadge,
+} from "@/components/dashboard/run-badges"
 import { RunProblemBadge } from "@/components/dashboard/run-problem"
 import { RunRow } from "@/components/dashboard/run-row"
 import { Section } from "@/components/dashboard/section"
@@ -58,6 +61,7 @@ function WaitingRow({
           )}
           <RunProblemBadge run={run} />
           <E2ESkippedBadge skip={run.e2eSkip} />
+          <E2EAskedBadge ask={run.e2eAsk} />
         </>
       }
       about={[run.repo, run.subject].filter(Boolean).join(" · ")}

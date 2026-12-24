@@ -167,7 +167,7 @@ func (r Run) groupActions() []SuiteGroupAction {
 		left := SuiteGroupAction{Group: group}
 		asked := SuiteGroupAction{Group: group, Undo: true}
 		for _, suite := range r.E2ESuites {
-			if suite.Group != group || r.suiteOver(suite) {
+			if suite.Group != group || r.suiteOver(suite) || r.takesBack(suite) {
 				continue
 			}
 			action := &left
@@ -185,6 +185,14 @@ func (r Run) groupActions() []SuiteGroupAction {
 		}
 	}
 	return actions
+}
+
+// takesBack reports whether suite runs only because someone asked for it, on a
+// run still waiting: the page then offers to take that back, not to skip it.
+func (r Run) takesBack(suite E2ESuite) bool {
+	return r.State == StateWaiting && slices.ContainsFunc(r.OnDemand, func(s OnDemandSuite) bool {
+		return s.Step == suite.Step && s.State == OnDemandAsked
+	})
 }
 
 // suiteGroups are the groups of suites, each once, in order.

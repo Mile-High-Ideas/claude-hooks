@@ -41,7 +41,7 @@ func TestE2ESuitesToRun(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []string
-			for _, suite := range decideSuites(io.Discard, tt.files, suites, tt.all, "", tt.goos) {
+			for _, suite := range decideSuites(io.Discard, tt.files, suitesOn(suites, tt.goos), tt.all, "", E2EConfig{}) {
 				got = append(got, suite.Name)
 			}
 			if strings.Join(got, ",") != strings.Join(tt.want, ",") {

@@ -40,6 +40,9 @@ type runOptions struct {
 	// Target pins the run from the start, as `commit-queue target` does for one
 	// that waits: a run queued first and pinned after can start in between.
 	Target string
+	// WithE2E names e2e suites to run whatever the commit changes, as
+	// `commit-queue with-e2e` does for a queued run.
+	WithE2E []string
 }
 
 func runCommit(name, worktree string, gitArgs []string, slotsFlag int, opts runOptions) int {
@@ -126,6 +129,12 @@ func queueAndCommit(q *commitqueue.Queue, cfg queueConfig, repo repoInfo, name, 
 			ctl.Skip = append(ctl.Skip, commitqueue.EndToEndStep)
 		}); err != nil {
 			say(log, "[run-commit] could not record --skip-e2e: %v\n", err)
+			return 1
+		}
+	}
+	if len(opts.WithE2E) > 0 {
+		if err := q.UpdateControl(ref, func(ctl *commitqueue.RunControl) { ctl.WithE2E = opts.WithE2E }); err != nil {
+			say(log, "[run-commit] could not record --with-e2e: %v\n", err)
 			return 1
 		}
 	}
@@ -247,7 +256,7 @@ func commitAttempt(sigs <-chan os.Signal, q *commitqueue.Queue, ref commitqueue.
 	}
 
 	endLeftCommits(q, log)
-	commitEnv := withTargetEnv(q, ref, slot, localOnly, withSkipEnv(q, ref, worktree, env, log), log)
+	commitEnv := withTargetEnv(q, ref, slot, localOnly, withAskedEnv(q, ref, withSkipEnv(q, ref, worktree, env, log), log), log)
 	started := func(pid int) func() { return recordCommit(q, ref, pid, log) }
 	staged.save(log)
 	commitCtx, endCommit := context.WithCancel(ctx)
@@ -413,6 +422,17 @@ func withSkipEnv(q *commitqueue.Queue, ref commitqueue.RunRef, worktree string, 
 	return append(slices.Clone(env), commitqueue.SkipEnv+"="+commitqueue.JoinSkip(ctl.Skip))
 }
 
+// withAskedEnv adds WithE2EEnv to env when the run was asked for e2e suites by
+// the time its commit starts, and says so in the log.
+func withAskedEnv(q *commitqueue.Queue, ref commitqueue.RunRef, env []string, log io.Writer) []string {
+	ctl, err := q.ReadControl(ref)
+	if err != nil || len(ctl.WithE2E) == 0 {
+		return env
+	}
+	say(log, "[run-commit] e2e asked for: %s\n", strings.Join(ctl.WithE2E, ", "))
+	return append(slices.Clone(env), commitqueue.WithE2EEnv+"="+commitqueue.JoinSkip(ctl.WithE2E))
+}
+
 // runCommand parses run's own flags, which come before the name; git's
 // flags follow the worktree and are not parsed here. --skip-e2e is the
 // person's call, as a skip is: an agent's shell is refused. --target is
@@ -425,6 +445,14 @@ func runCommand(args []string, slotsFlag int, errOut io.Writer) int {
 		switch {
 		case flag == "--skip-e2e" && !hasValue:
 			opts.SkipE2E = true
+		case flag == "--with-e2e":
+			if !hasValue && len(args) > 0 {
+				value, args = args[0], args[1:]
+			}
+			if opts.WithE2E = commitqueue.SplitSkip(value); len(opts.WithE2E) == 0 {
+				say(errOut, "commit-queue run --with-e2e needs the names of e2e suites, comma-separated\n")
+				return 2
+			}
 		case flag == "--target":
 			if !hasValue && len(args) > 0 {
 				value, args = args[0], args[1:]
@@ -445,6 +473,16 @@ func runCommand(args []string, slotsFlag int, errOut io.Writer) int {
 	if opts.SkipE2E && isAgentShell() {
 		say(errOut, "commit-queue run --skip-e2e refused: an agent may not skip a run's checks. Ask the person to skip e2e from their own terminal or the dashboard.\n")
 		return 1
+	}
+	if opts.SkipE2E && len(opts.WithE2E) > 0 {
+		say(errOut, "commit-queue run: --skip-e2e and --with-e2e contradict each other\n")
+		return 2
+	}
+	if len(opts.WithE2E) > 0 {
+		if err := queuedash.CheckSuites(args[1], opts.WithE2E); err != nil {
+			say(errOut, "commit-queue: %v\n", err)
+			return 2
+		}
 	}
 	return runCommit(args[0], args[1], args[2:], slotsFlag, opts)
 }

@@ -183,6 +183,7 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 	}
 	if ctl, err := c.queue.ReadControlByKey(repoKey, name); err == nil {
 		run.SkipRequested = ctl.Skip
+		run.E2EAsked = ctl.WithE2E
 		run.SkipChecksAsked = ctl.SkipChecks
 		run.Target = ctl.Target
 		run.PausedAt = ctl.PausedAt
@@ -192,22 +193,23 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 	if run.Worktree != nil {
 		run.HasE2E = HasE2E(*run.Worktree)
 		if run.State == StateRunning || run.State == StateWaiting {
-			run.Plan = ReadStepPlan(*run.Worktree, c.stagedFor(run.ID, *run.Worktree), run.Where.IsRemote())
+			run.Plan = ReadStepPlan(*run.Worktree, c.stagedFor(run.ID, *run.Worktree), run.Where.IsRemote(), run.E2EAsked)
 		}
 	}
 	c.nameSuites(&run, now)
 	return run, true
 }
 
-// E2ESkipOf says which e2e suites of the unfinished run name are skipped or
-// asked to be, or nil. held is whether it holds a slot.
-func (c *Collector) E2ESkipOf(repoKey, name string, held bool, now time.Time) *E2ESkip {
+// E2ERequestsOf says which e2e suites of the unfinished run name are skipped or
+// asked to be, and which someone asked for; nil for none. held is whether it
+// holds a slot.
+func (c *Collector) E2ERequestsOf(repoKey, name string, held bool, now time.Time) (*E2ESkip, *E2EAsk) {
 	run, ok := c.readRun(filepath.Join(c.queue.Dir(), "runs", repoKey), repoKey, name, now,
 		map[string]bool{repoKey + "/" + name: held})
 	if !ok || run.State == StateFinished {
-		return nil
+		return nil, nil
 	}
-	return run.skipOf()
+	return run.skipOf(), run.askOf()
 }
 
 // nameSuites finds the e2e suites that apply to run and what to call them. A
@@ -216,7 +218,9 @@ func (c *Collector) nameSuites(run *Run, now time.Time) {
 	if run.Worktree == nil {
 		return
 	}
-	run.E2ESuites = e2eSuitesOf(*run, c.suiteInfoFor(run.RepoKey, *run.Worktree, now))
+	suites := c.suiteInfoFor(run.RepoKey, *run.Worktree, now)
+	run.E2ESuites = e2eSuitesOf(*run, suites)
+	run.OnDemand = onDemandOf(*run, suites)
 	for _, suite := range run.E2ESuites {
 		label := e2ePrefix + suite.Name
 		if label == suite.Step {

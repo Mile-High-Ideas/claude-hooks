@@ -68,6 +68,9 @@ type E2EConfig struct {
 	// Only limits the run to the suites with these names (--e2e-suites);
 	// empty means every suite. Not read from .pre-commit.json.
 	Only []string `json:"-"`
+	// With names the suites asked for with --with-e2e. Not read from
+	// .pre-commit.json.
+	With []string `json:"-"`
 }
 
 // withNamedSuites returns config limited to the comma-separated suite names
@@ -128,6 +131,11 @@ type E2ESuite struct {
 	// list instead of by all that Paths hold. When the command fails, Paths
 	// decide. Empty: Paths decide.
 	Inputs []string `json:"inputs,omitempty"`
+	// OnDemand keeps the suite out of a commit unless someone asks for it: with
+	// --with-e2e, or through the commit queue (commit-queue with-e2e, or its
+	// dashboard). Then it runs whatever the commit changed. --all-files runs it
+	// only when --e2e-suites names it.
+	OnDemand bool `json:"onDemand,omitempty"`
 	// Dir is the working directory for Command, relative to the repo root.
 	Dir string `json:"dir"`
 	// Command and Args run the suite, e.g. "bunx" ["playwright", "test"].
@@ -197,9 +205,13 @@ type e2eRun struct {
 // checkE2E runs each affected suite, in turn or with Parallel all at once,
 // holding the machine-wide e2e lock (or a slot) for each one, and fails if any
 // suite fails or times out. Each suite gets its own start and status line on w.
+// A suite asked for while they run is run after them.
 func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 	named, err := onlyNamedSuites(config.Suites, config.Only)
 	if err != nil {
+		return err
+	}
+	if _, err := onlyNamedSuites(config.Suites, config.With); err != nil {
 		return err
 	}
 	staged := ""
@@ -207,13 +219,33 @@ func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 		// Without it, the suites go by their paths.
 		staged, _ = stagedTree()
 	}
-	suites := decideSuites(w, files, named, all, staged, runtime.GOOS)
-	if len(suites) == 0 {
-		return nil
+	here := suitesOn(named, runtime.GOOS)
+	suites := decideSuites(w, files, here, all, staged, config)
+	left := suitesNotIn(here, suites)
+
+	var failures []string
+	for len(suites) > 0 {
+		failed, err := runSuites(w, suites, files, all, config)
+		if err != nil {
+			return err
+		}
+		failures = append(failures, failed...)
+		suites = askedSince(w, left, config)
+		left = suitesNotIn(left, suites)
 	}
+	closeOnDemand(w, left)
+	if len(failures) > 0 {
+		printReportHint("e2e/")
+		return fmt.Errorf("end-to-end tests failed:\n  %s", strings.Join(failures, "\n  "))
+	}
+	return nil
+}
+
+// runSuites runs suites, which start together, and says which failed.
+func runSuites(w io.Writer, suites []E2ESuite, files []string, all bool, config E2EConfig) ([]string, error) {
 	run, cleanup, err := newE2ERun(files, all, config)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer cleanup()
 
@@ -223,18 +255,13 @@ func checkE2E(w io.Writer, files []string, all bool, config E2EConfig) error {
 	} else {
 		errs = runSuitesSequential(w, suites, config, run)
 	}
-
 	var failures []string
 	for index, err := range errs {
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("%s: %v", suites[index].shown(), err))
 		}
 	}
-	if len(failures) > 0 {
-		printReportHint("e2e/")
-		return fmt.Errorf("end-to-end tests failed:\n  %s", strings.Join(failures, "\n  "))
-	}
-	return nil
+	return failures, nil
 }
 
 // runSuitesSequential runs each suite after the previous one ends and
@@ -346,7 +373,7 @@ func runOrSkipSuite(w io.Writer, suite E2ESuite, config E2EConfig, run e2eRun) e
 		return err
 	}
 	store := e2ePassStore(config)
-	if run.usePasses && key != "" && passedBefore(store, key) {
+	if run.usePasses && !config.asksFor(suite.Name) && key != "" && passedBefore(store, key) {
 		printStartTo(w, e2eStepName(suite))
 		printStatusTo(w, e2eStepName(suite), true, "skipped")
 		if !compactMode() {

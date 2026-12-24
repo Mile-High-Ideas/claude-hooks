@@ -106,6 +106,7 @@ pre-commit --all-files --skip lint,typecheck,tests,convexValidation,goLint,goTes
 - `--config <path>` - Path to `.pre-commit.json` config file (defaults to project root)
 - `--report-dir <directory>` - Write detailed analysis reports to this directory
 - `--e2e-suites <name>[,<name>…]` - Run these end-to-end suites — see [End-to-End Tests](#end-to-end-tests)
+- `--with-e2e <name>[,<name>…]` - Also run these end-to-end suites, whatever the commit changed — see [End-to-End Tests](#end-to-end-tests)
 
 ### Examples
 
@@ -1096,6 +1097,16 @@ in `e2eConfig`:
 - **Group.** `"group": "mobile"` puts suites together, such as an iOS and an
   Android one. The commit queue dashboard skips a group in one click, and calls it
   by its name when all of it is skipped. It changes nothing about how suites run.
+- **On demand.** A suite with `"onDemand": true` runs in no commit unless someone
+  asks for it: with `--with-e2e <name>[,<name>…]`, or through the commit queue
+  (`commit-queue with-e2e`, or its dashboard). Then it runs whatever the commit
+  changed, and even if it passed before on the same content. A request counts until
+  the e2e check ends, and a suite asked for while others run starts after them.
+  When the check ends the log says of each that nobody asked for:
+  `ℹ End-to-end tests mobile does not run: it runs only when someone asks for it`.
+  `--e2e-suites` alone only limits a commit's suites and asks for none, but with
+  `--all-files` it runs the ones it names. A `pre-commit` from before this setting
+  ignores it and goes by `paths`.
 - **OS.** A suite with `os` runs only on those `runtime.GOOS` values and is
   skipped silently elsewhere, so a simulator suite can share a config with
   Linux CI.

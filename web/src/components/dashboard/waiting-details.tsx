@@ -8,7 +8,11 @@ import {
   StopAction,
   WaitingE2EActions,
 } from "@/components/dashboard/run-actions"
-import { E2ESkippedBadge } from "@/components/dashboard/run-badges"
+import { WaitingOnDemandActions } from "@/components/dashboard/on-demand-actions"
+import {
+  E2EAskedBadge,
+  E2ESkippedBadge,
+} from "@/components/dashboard/run-badges"
 import { TargetPicker } from "@/components/dashboard/target-picker"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -86,6 +90,7 @@ export function WaitingDetails({ run }: { run: WaitingRun }) {
         <MoveButtons run={run} />
         <TargetPicker run={run} />
         <ResumeHeldAction run={run} />
+        <WaitingOnDemandActions run={run} />
         <WaitingE2EActions run={run} />
         <SkipWaitingChecks run={run} />
         <StopAction
@@ -100,6 +105,7 @@ export function WaitingDetails({ run }: { run: WaitingRun }) {
           ["Repo", run.repo],
           ["Queued", clock(run.queuedAt)],
           ["Waiting", duration(run.waitMs)],
+          ["Asked for", run.e2eAsk && <E2EAskedBadge ask={run.e2eAsk} />],
           ["Skipped", run.e2eSkip && <E2ESkippedBadge skip={run.e2eSkip} />],
         ]}
       />

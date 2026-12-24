@@ -72,7 +72,7 @@ fi
 # would add their made-up steps to the run's own steps file, which the dashboard
 # shows as failed checks, and a skip asked of the run would skip theirs.
 unset_env=()
-for var in COMMIT_QUEUE_{RUN,CONTROL,WHERE_FILE,STEPS_FILE,SKIP,TARGET}; do
+for var in COMMIT_QUEUE_{RUN,CONTROL,WHERE_FILE,STEPS_FILE,SKIP,WITH_E2E,TARGET}; do
     unset_env+=(-u "$var")
 done
 while IFS= read -r var; do

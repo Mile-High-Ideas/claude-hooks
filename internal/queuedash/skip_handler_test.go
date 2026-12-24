@@ -104,7 +104,7 @@ func TestDashboardSkipsAndUnskipsAGroupOfSuites(t *testing.T) {
 	if got, want := shown(), "mobile e2e skipped | mobile iOS+Android undo=true"; got != want {
 		t.Errorf("after the skip: %q, want %q", got, want)
 	}
-	if skip := collector.E2ESkipOf(key, "waiter", false, time.Now()); skip == nil || skip.Text != "mobile e2e skipped" {
+	if skip, _ := collector.E2ERequestsOf(key, "waiter", false, time.Now()); skip == nil || skip.Text != "mobile e2e skipped" {
 		t.Errorf("commit-queue status would say %+v", skip)
 	}
 	post(steps+`,"undo":true`, http.StatusNoContent)

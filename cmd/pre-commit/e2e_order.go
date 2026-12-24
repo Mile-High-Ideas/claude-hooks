@@ -37,7 +37,7 @@ func suitesStartApart(config E2EConfig, files []string, all bool, goos string) b
 			return false
 		}
 		_, own := s.waits(goos)
-		return own && (all || s.files().Reason(files).Runs())
+		return own && (all || s.OnDemand || config.asksFor(s.Name) || s.files().Reason(files).Runs())
 	})
 }
 

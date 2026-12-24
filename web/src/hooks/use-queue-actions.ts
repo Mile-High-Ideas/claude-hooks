@@ -3,7 +3,7 @@ import { toast } from "sonner"
 
 import { errorText, post } from "@/lib/api"
 import { E2E_STEP, inOrder, runKey, sameRun } from "@/lib/runs"
-import type { QueueState, RunRef, SuiteGroup } from "@/lib/types"
+import type { OnDemandSuite, QueueState, RunRef, SuiteGroup } from "@/lib/types"
 
 /** An action that was refused or did not arrive, shown with its run. */
 export interface Problem {
@@ -16,6 +16,7 @@ type Patch = (change: (state: QueueState) => QueueState) => void
 interface Skippable extends RunRef {
   skipRequested: string[] | null
   suiteGroups?: SuiteGroup[]
+  onDemand?: OnDemandSuite[]
 }
 
 function ref({ repoKey, name }: RunRef): RunRef {
@@ -130,6 +131,27 @@ function createActions(
         withRun(s, run, (r) => ({
           ...withSkips(r, steps, Boolean(undo)),
           suiteGroups: r.suiteGroups?.filter((g) => g.group !== group),
+        }))
+      )
+    },
+
+    /** Asks for on-demand suites to run, or takes that back. */
+    askE2E: async (run: RunRef, suites: OnDemandSuite[], undo: boolean) => {
+      const names = suites.map((s) => s.suite)
+      const body = { ...ref(run), suites: names, ...(undo && { undo }) }
+      const shown = suites.map((s) => s.name).join(" and ")
+      const failure = undo
+        ? `Could not take back ${shown} e2e`
+        : `Could not add ${shown} e2e`
+      if (!(await send("/api/runs/with-e2e", body, failure, run))) return
+      patch((s) =>
+        withRun(s, run, (r) => ({
+          ...r,
+          onDemand: r.onDemand?.map((o) =>
+            names.includes(o.suite)
+              ? { ...o, state: undo ? "offered" : "asked" }
+              : o
+          ),
         }))
       )
     },

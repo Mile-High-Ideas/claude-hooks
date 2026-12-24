@@ -31,6 +31,7 @@ var (
 	appFilter   string
 	skipFilter  string
 	e2eSuites   string
+	withE2E     string
 	// publishRemote and publishURL are the pre-push hook's remote name and
 	// URL for --publish-e2e-passes.
 	publishRemote string
@@ -48,6 +49,7 @@ func init() {
 	flag.StringVar(&appFilter, "app", "", "Check only these apps from .pre-commit.json (comma-separated), e.g. --check tests --app web")
 	flag.StringVar(&skipFilter, "skip", "", "Turn off these features (comma-separated .pre-commit.json names) and run the rest")
 	flag.StringVar(&e2eSuites, "e2e-suites", "", "Run only these end-to-end suites (comma-separated e2eConfig names), e.g. --check e2e --e2e-suites mobile")
+	flag.StringVar(&withE2E, "with-e2e", "", "Also run these end-to-end suites (comma-separated e2eConfig names), whatever the commit changed, such as ones that run only on demand")
 	flag.StringVar(&publishRemote, "publish-e2e-passes", "", "From a pre-push hook: post a local-e2e/<suite> commit status for each pushed commit with a recorded end-to-end pass, then exit. Takes the remote name; reads the hook's stdin. Limit the suites with --e2e-suites")
 	flag.StringVar(&publishURL, "remote-url", "", "The pushed remote's URL, for --publish-e2e-passes (the pre-push hook's second argument); defaults to git remote get-url")
 	flag.BoolVar(&allFiles, "all-files", false, "Run the full suite over every tracked file instead of the staged ones (no commit: skips branchProtection, changelog, lintStaged, tiersGen, linguiExtract)")
@@ -605,7 +607,7 @@ func run() error {
 
 	// With a suite that has its own order on this system, each suite waits for
 	// itself, after the checks that stage files; else the check waits as a whole.
-	e2eConfig := withNamedSuites(config.E2E, e2eSuites)
+	e2eConfig := withAskedSuites(withNamedSuites(config.E2E, e2eSuites), withE2E)
 	e2eWaitsFor := e2eStartAfter(config)
 	if suitesStartApart(e2eConfig, stagedFiles, allFiles, runtime.GOOS) {
 		e2eConfig.startChecks = &startChecks{signals: signals, startAfter: e2eConfig.StartAfter}
@@ -1278,7 +1280,7 @@ func runSpecificCheck(name string, config *Config, files []string) error {
 	case "nativeBuild":
 		return checkNativeBuild(files, config.NativeBuild)
 	case "e2e":
-		if err := checkE2E(os.Stdout, files, allFiles, withNamedSuites(config.E2E, e2eSuites)); err != nil {
+		if err := checkE2E(os.Stdout, files, allFiles, withAskedSuites(withNamedSuites(config.E2E, e2eSuites), withE2E)); err != nil {
 			return err
 		}
 		return steps.endedElsewhere()

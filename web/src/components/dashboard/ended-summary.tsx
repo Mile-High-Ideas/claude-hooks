@@ -3,6 +3,7 @@ import { useDashboard } from "@/components/dashboard/dashboard-context"
 import { Facts } from "@/components/dashboard/facts"
 import {
   ChecksSkippedBadge,
+  E2EAskedBadge,
   E2ESkippedBadge,
   ExitBadge,
 } from "@/components/dashboard/run-badges"
@@ -26,6 +27,7 @@ export function FinishedSummary({ run }: { run: Run }) {
           `${duration(run.runMs)} in slot, waited ${duration(run.slotWaitMs)}`,
         ],
         ["Tests", run.testMode],
+        ["Asked for", run.e2eAsk && <E2EAskedBadge ask={run.e2eAsk} />],
         [
           "Skipped",
           skipped && (

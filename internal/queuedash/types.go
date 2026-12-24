@@ -194,6 +194,10 @@ type Run struct {
 	// E2ESuites are the e2e suites that apply to the run. A finished run keeps
 	// them, so that what it skipped can still be told.
 	E2ESuites []E2ESuite `json:"e2eSuites,omitempty"`
+	// E2EAsked names the e2e suites someone asked this unfinished run to run.
+	E2EAsked []string `json:"-"`
+	// OnDemand are an unfinished run's e2e suites that run only when asked for.
+	OnDemand []OnDemandSuite `json:"onDemand,omitempty"`
 	// suitesInLog are the e2e suites its log says run.
 	suitesInLog []string
 	// Plan is what an unfinished run's own config says it will do; nil when
@@ -203,7 +207,9 @@ type Run struct {
 	slotHolders map[string]string
 	// ruledOut is ParsedLog.RuledOut.
 	ruledOut map[string]bool
-	Steps    []RunStep `json:"steps"`
+	// reasons is ParsedLog.Reasons.
+	reasons map[string]string
+	Steps   []RunStep `json:"steps"`
 	// Where is where the run's checks ran (Tower or Local), from its
 	// where file. A run that started without one is AssumedLocal; only a
 	// run still waiting for its first slot has nil.
@@ -341,6 +347,8 @@ type RunningView struct {
 	// SkipReach is whether a skip or a pause asked now reaches its checks.
 	SkipReach SkipReach `json:"skipReach"`
 	E2ESkip   *E2ESkip  `json:"e2eSkip,omitempty"`
+	// E2EAsk says which suites someone asked for.
+	E2EAsk *E2EAsk `json:"e2eAsk,omitempty"`
 	// SuiteGroups are the groups of suites the page has a skip button for.
 	SuiteGroups []SuiteGroupAction `json:"suiteGroups,omitempty"`
 }
@@ -350,6 +358,7 @@ type RecentView struct {
 	Run
 	TestMode *TestMode `json:"testMode"`
 	E2ESkip  *E2ESkip  `json:"e2eSkip,omitempty"`
+	E2EAsk   *E2EAsk   `json:"e2eAsk,omitempty"`
 }
 
 // QueueSlot is one held slot, from the queue state.
@@ -404,8 +413,10 @@ type WaitingView struct {
 	Target string `json:"target,omitempty"`
 	// HasE2E is whether the run's pre-commit config has e2e suites.
 	HasE2E bool `json:"hasE2E,omitempty"`
-	// E2ESkip and SuiteGroups are as in RunningView.
+	// E2ESkip, E2EAsk, OnDemand and SuiteGroups are as in RunningView.
 	E2ESkip     *E2ESkip           `json:"e2eSkip,omitempty"`
+	E2EAsk      *E2EAsk            `json:"e2eAsk,omitempty"`
+	OnDemand    []OnDemandSuite    `json:"onDemand,omitempty"`
 	SuiteGroups []SuiteGroupAction `json:"suiteGroups,omitempty"`
 	// Scheduled is whether the run can be sent to a target; the page offers
 	// the target menu only then (or to clear a pin already set).
