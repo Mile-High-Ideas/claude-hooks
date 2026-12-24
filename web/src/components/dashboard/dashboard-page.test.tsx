@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { DashboardPage } from "@/components/dashboard/dashboard-page"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import type { QueueState, RunningRun } from "@/lib/types"
+import type { OnDemandSuite, QueueState, RunningRun } from "@/lib/types"
 import { queueState, runningRun, step, waitingRun } from "@/test-state"
 
 interface Post {
@@ -253,6 +253,84 @@ it("offers the e2e skips and says what is skipped", async () => {
     name: "one",
     steps: ["End-to-end tests mobile"],
   })
+})
+
+function onDemand(
+  ios: OnDemandSuite["state"],
+  android: OnDemandSuite["state"]
+): OnDemandSuite[] {
+  const suite = (
+    name: string,
+    shown: string,
+    state: OnDemandSuite["state"]
+  ) => ({
+    suite: name,
+    step: `End-to-end tests ${name}`,
+    name: shown,
+    group: "mobile",
+    state,
+  })
+  return [
+    suite("mobile", "iOS", ios),
+    suite("mobile-android", "Android", android),
+  ]
+}
+
+it("runs a waiting commit's on-demand suites, one or all, or takes it back", async () => {
+  await show(
+    queueState({
+      waiting: [
+        waitingRun("a", { onDemand: onDemand("offered", "offered") }),
+        waitingRun("b", { onDemand: onDemand("asked", "offered") }),
+      ],
+    })
+  )
+  const a = await openSheet("a")
+  for (const label of ["iOS", "Android"])
+    expect(
+      a.getByRole("button", { name: `Run ${label} e2e in a` })
+    ).toBeTruthy()
+  await userEvent.click(a.getByRole("button", { name: "Run mobile e2e in a" }))
+  expect(posts[0]).toEqual({
+    path: "/api/runs/with-e2e",
+    body: { repoKey: "app", name: "a", suites: ["mobile", "mobile-android"] },
+  })
+  // Shown at once, before the next poll.
+  expect(
+    a.getByRole("button", { name: "Don't run mobile e2e in a" })
+  ).toBeTruthy()
+  await userEvent.keyboard("{Escape}")
+
+  const b = await openSheet("b")
+  await userEvent.click(
+    b.getByRole("button", { name: "Don't run iOS e2e in b" })
+  )
+  expect(posts[1].body).toEqual({
+    repoKey: "app",
+    name: "b",
+    suites: ["mobile"],
+    undo: true,
+  })
+})
+
+it("says when a running commit is too far along for a suite", async () => {
+  const [ios, android] = onDemand("closed", "offered")
+  const sheet = await openRunning({
+    e2eAsk: { text: "web e2e asked for", suites: ["web"] },
+    onDemand: [{ ...ios, tooLate: true }, android],
+  })
+  expect(sheet.getByText("web e2e asked for")).toBeTruthy()
+  expect(sheet.getByText("iOS e2e asked too late")).toBeTruthy()
+  expect(
+    sheet.getByRole("note", { name: /^Run iOS e2e: not available.*are over/ })
+  ).toBeTruthy()
+  refusal = "too late: the end-to-end tests of one are over"
+  await userEvent.click(
+    sheet.getByRole("button", { name: "Run Android e2e in one" })
+  )
+  expect(
+    await sheet.findByText(/the end-to-end tests of one are over/)
+  ).toBeTruthy()
 })
 
 it("explains what cannot reach a run's worker", async () => {

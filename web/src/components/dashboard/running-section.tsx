@@ -2,6 +2,7 @@ import { useState } from "react"
 
 import { useDashboard } from "@/components/dashboard/dashboard-context"
 import {
+  E2EAskedBadge,
   E2ESkippedBadge,
   PausedBadge,
   RepoTag,
@@ -53,6 +54,7 @@ function RunningRow({
           <RunProblemBadge run={run} />
           <SkippingBadge run={run} />
           <E2ESkippedBadge skip={run.e2eSkip} />
+          <E2EAskedBadge ask={run.e2eAsk} onDemand={run.onDemand} />
         </>
       }
       about={currentSteps(run)}

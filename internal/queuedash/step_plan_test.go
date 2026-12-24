@@ -24,7 +24,7 @@ func planFor(t *testing.T, config string, staged stagedFiles, remote bool) *Step
 	if err := os.WriteFile(filepath.Join(dir, ".pre-commit.json"), []byte(config), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return ReadStepPlan(dir, staged, remote)
+	return ReadStepPlan(dir, staged, remote, nil)
 }
 
 func TestReadStepPlan(t *testing.T) {
@@ -48,7 +48,7 @@ func TestReadStepPlan(t *testing.T) {
 			}
 		})
 	}
-	if ReadStepPlan(t.TempDir(), stagedFiles{}, false) != nil {
+	if ReadStepPlan(t.TempDir(), stagedFiles{}, false, nil) != nil {
 		t.Error("planned a run without a config")
 	}
 }

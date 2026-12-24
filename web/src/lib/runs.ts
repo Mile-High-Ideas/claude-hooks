@@ -1,6 +1,7 @@
 import type {
   Device,
   LiveStep,
+  OnDemandSuite,
   PendingStep,
   QueueState,
   RunningRun,
@@ -80,6 +81,33 @@ export function e2eFinished(run: RunningRun): boolean {
   const seen = run.steps.filter((s) => belongsTo(s.name, E2E_STEP))
   if (!seen.length || seen.some((s) => s.result === "running")) return false
   return !run.pending.some((p) => belongsTo(p.name, E2E_STEP))
+}
+
+export interface OnDemandChoice {
+  /** What its button names: a suite, or the group of several. */
+  label: string
+  suites: OnDemandSuite[]
+}
+
+/**
+ * The suites in state, one choice each, and before them one for all of a group
+ * that has more than one of them.
+ */
+export function onDemandChoices(
+  suites: OnDemandSuite[],
+  state: OnDemandSuite["state"]
+): OnDemandChoice[] {
+  const inState = suites.filter((s) => s.state === state)
+  const groups = [...new Set(inState.flatMap((s) => s.group || []))]
+  return [
+    ...groups
+      .map((label) => ({
+        label,
+        suites: inState.filter((s) => s.group === label),
+      }))
+      .filter((choice) => choice.suites.length > 1),
+    ...inState.map((s) => ({ label: s.name, suites: [s] })),
+  ]
 }
 
 /** Why a suite runs: which of its paths the commit changed. */

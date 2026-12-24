@@ -25,6 +25,9 @@ type StepPlan struct {
 	reasons map[string]string
 	// labels is what to show for the e2e suites that have a label, by step.
 	labels map[string]string
+	// onDemand names the e2e suites that run only when asked for, in config
+	// order.
+	onDemand []string
 }
 
 // planConfig is the part of .pre-commit.json a plan reads.
@@ -47,14 +50,22 @@ type planSuite struct {
 	Ignore []string `json:"ignore"`
 	Inputs []string `json:"inputs"`
 	OS     []string `json:"os"`
+	// OnDemand is e2eConfig.suites[].onDemand.
+	OnDemand bool `json:"onDemand"`
+}
+
+func readPlanConfig(worktree string) (planConfig, error) {
+	var config planConfig
+	err := jsonc.Unmarshal(filepath.Join(worktree, ".pre-commit.json"), &config)
+	return config, err
 }
 
 // ReadStepPlan plans a run in worktree that commits staged. remote runs may
-// put a suite on another system, so its os is not judged. Without a readable
-// config there is no plan.
-func ReadStepPlan(worktree string, staged stagedFiles, remote bool) *StepPlan {
-	var config planConfig
-	if err := jsonc.Unmarshal(filepath.Join(worktree, ".pre-commit.json"), &config); err != nil {
+// put a suite on another system, so its os is not judged. asked names the e2e
+// suites someone asked for. Without a readable config there is no plan.
+func ReadStepPlan(worktree string, staged stagedFiles, remote bool, asked []string) *StepPlan {
+	config, err := readPlanConfig(worktree)
+	if err != nil {
 		return nil
 	}
 	plan := &StepPlan{features: config.Features, reasons: map[string]string{}, labels: map[string]string{}}
@@ -73,7 +84,12 @@ func ReadStepPlan(worktree string, staged stagedFiles, remote bool) *StepPlan {
 			runsHere := remote || len(suite.OS) == 0 || slices.Contains(suite.OS, runtime.GOOS)
 			files := checknames.SuiteFiles{Paths: suite.Paths, Ignore: slices.Concat(all.Ignore, suite.Ignore)}
 			reason := files.Reason(staged.files)
-			if !runsHere || (staged.known && !reason.Runs()) {
+			isAsked := check.Key == "e2e" && slices.Contains(asked, suite.Name)
+			onDemand := check.Key == "e2e" && suite.OnDemand
+			if runsHere && onDemand {
+				plan.onDemand = append(plan.onDemand, suite.Name)
+			}
+			if !runsHere || (!isAsked && (onDemand || (staged.known && !reason.Runs()))) {
 				continue
 			}
 			name := check.Name + " " + suite.Name
@@ -81,7 +97,9 @@ func ReadStepPlan(worktree string, staged stagedFiles, remote bool) *StepPlan {
 			if check.Key == "e2e" && suite.Label != "" {
 				plan.labels[name] = check.Name + " " + suite.Label
 			}
-			if staged.known {
+			if isAsked {
+				plan.reasons[name] = askedReason
+			} else if staged.known {
 				plan.reasons[name] = reason.String()
 				if len(suite.Inputs) > 0 {
 					plan.reasons[name] += "; runs only if it uses what changed"

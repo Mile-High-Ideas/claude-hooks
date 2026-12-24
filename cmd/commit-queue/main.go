@@ -12,6 +12,7 @@
 //	commit-queue swap <running> <waiting>
 //	commit-queue skip <name> <step>...
 //	commit-queue skip <name> --all
+//	commit-queue with-e2e <name> <suite>[,<suite>]... [--undo]
 //	commit-queue pause <name>
 //	commit-queue resume <name>
 //	commit-queue status [--json]
@@ -47,7 +48,8 @@ import (
 )
 
 const usage = `usage:
-  commit-queue run [--skip-e2e] [--target <auto|local|worker>] <name> <worktree> <git commit args...>
+  commit-queue run [--skip-e2e | --with-e2e <suite>[,<suite>]] [--target <auto|local|worker>]
+                   <name> <worktree> <git commit args...>
   commit-queue acquire <name> [--pid <owner pid>]
   commit-queue release <name>
   commit-queue move <name> <position>   reorder the line; 1 is next
@@ -58,6 +60,8 @@ const usage = `usage:
   commit-queue swap <running> <waiting> give a running commit's slot to a waiting one
   commit-queue skip <name> <step>...    skip steps of a queued run ("Tests mobile", or a group: "Tests")
   commit-queue skip <name> --all        let a run commit without its remaining checks, as git's --no-verify does
+  commit-queue with-e2e <name> <suite>[,<suite>]  run these e2e suites of a queued run, whatever it changes;
+                                        --undo takes it back for a waiting one
   commit-queue pause <name>             freeze a running commit's checks; it keeps its slot
   commit-queue resume <name>            let a paused commit go on where it stopped, or one on hold take its turn
   commit-queue status [--json]
@@ -147,6 +151,8 @@ func dispatch(args []string, out, errOut io.Writer) int {
 			return skipAllChecks(cmdArgs[0], out, errOut)
 		}
 		return skipSteps(cmdArgs[0], cmdArgs[1:], out, errOut)
+	case "with-e2e":
+		return askE2E(cmdArgs, out, errOut)
 	case "pause", "resume":
 		if len(cmdArgs) != 1 {
 			say(errOut, "%s", usage)

@@ -6,6 +6,7 @@ import {
   StopAction,
 } from "@/components/dashboard/run-actions"
 import {
+  E2EAskedBadge,
   E2ESkippedBadge,
   PausedBadge,
   RepoTag,
@@ -15,6 +16,7 @@ import {
   TestModeBadge,
 } from "@/components/dashboard/run-badges"
 import { useDashboard } from "@/components/dashboard/dashboard-context"
+import { RunningOnDemandActions } from "@/components/dashboard/on-demand-actions"
 import { ToneBadge } from "@/components/dashboard/tone-badge"
 import { Progress } from "@/components/ui/progress"
 import { duration } from "@/lib/format"
@@ -44,6 +46,7 @@ export function RunningSummary({ run }: { run: RunningRun }) {
         <StoppingBadge run={run} nowMs={state.generatedAt} />
         <SkippingBadge run={run} />
         <E2ESkippedBadge skip={run.e2eSkip} />
+        <E2EAskedBadge ask={run.e2eAsk} onDemand={run.onDemand} />
         <RequeuedBadge times={run.requeues} />
       </div>
       <div className="flex flex-col gap-1.5">
@@ -57,6 +60,7 @@ export function RunningSummary({ run }: { run: RunningRun }) {
         </p>
       </div>
       <div className="flex flex-wrap gap-1.5">
+        <RunningOnDemandActions run={run} />
         <RunningE2EActions run={run} />
         <SkipRunningChecks run={run} />
         <PauseAction run={run} />

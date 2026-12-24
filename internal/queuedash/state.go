@@ -177,6 +177,7 @@ func runningView(run Run, nowMs int64, history []Run, cache *typicalCache) Runni
 		SkipReach: skipReachOf(run, history),
 
 		E2ESkip:     run.skipOf(),
+		E2EAsk:      run.askOf(),
 		SuiteGroups: run.groupActions(),
 	}
 }
@@ -227,6 +228,8 @@ func waitingViews(in StateInput) []WaitingView {
 			view.Target = r.Target
 			view.HasE2E = r.HasE2E
 			view.E2ESkip = r.skipOf()
+			view.E2EAsk = r.askOf()
+			view.OnDemand = r.OnDemand
 			view.SuiteGroups = r.groupActions()
 		}
 		views = append(views, view)
@@ -278,7 +281,7 @@ func recentViews(recent []Run) []RecentView {
 			// A run from before the history kept them.
 			r.E2ESuites = e2eSuitesOf(r, nil)
 		}
-		views = append(views, RecentView{Run: r, TestMode: TestModeOf(r), E2ESkip: r.skipOf()})
+		views = append(views, RecentView{Run: r, TestMode: TestModeOf(r), E2ESkip: r.skipOf(), E2EAsk: r.askOf()})
 	}
 	return views
 }

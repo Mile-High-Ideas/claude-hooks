@@ -1,7 +1,13 @@
 import { ToneBadge } from "@/components/dashboard/tone-badge"
 import { duration } from "@/lib/format"
 import { workerName } from "@/lib/runs"
-import type { E2ESkip, RunningRun, TestMode } from "@/lib/types"
+import type {
+  E2EAsk,
+  E2ESkip,
+  OnDemandSuite,
+  RunningRun,
+  TestMode,
+} from "@/lib/types"
 
 /**
  * The queue serves every repo on the machine, so name the repo when a run has
@@ -41,6 +47,37 @@ export function E2ESkippedBadge({ skip }: { skip?: E2ESkip }) {
     >
       {skip.text}
     </ToneBadge>
+  )
+}
+
+/** Which e2e suites run because someone asked, and which were asked too late. */
+export function E2EAskedBadge({
+  ask,
+  onDemand = [],
+}: {
+  ask?: E2EAsk
+  onDemand?: OnDemandSuite[]
+}) {
+  const late = onDemand.filter((s) => s.tooLate).map((s) => s.name)
+  return (
+    <>
+      {ask && (
+        <ToneBadge
+          tone="plain"
+          hint={`Someone asked for it: ${ask.suites.join(", ")}. It runs whatever the commit changes.`}
+        >
+          {ask.text}
+        </ToneBadge>
+      )}
+      {late.length > 0 && (
+        <ToneBadge
+          tone="failure"
+          hint="The commit's end-to-end tests were over when it was asked for, so it does not run. Put the commit back in line to run it."
+        >
+          {late.join(", ")} e2e asked too late
+        </ToneBadge>
+      )}
+    </>
   )
 }
 

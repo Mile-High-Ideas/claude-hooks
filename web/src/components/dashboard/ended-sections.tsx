@@ -3,6 +3,7 @@ import { useState } from "react"
 import { useDashboard } from "@/components/dashboard/dashboard-context"
 import {
   ChecksSkippedBadge,
+  E2EAskedBadge,
   E2ESkippedBadge,
 } from "@/components/dashboard/run-badges"
 import { RunRow } from "@/components/dashboard/run-row"
@@ -60,6 +61,7 @@ export function RecentSection() {
                 <WhereBadge where={run.where} />
                 <ChecksSkippedBadge skipped={run.checksSkipped} />
                 <E2ESkippedBadge skip={run.e2eSkip} />
+                <E2EAskedBadge ask={run.e2eAsk} />
               </>
             }
             about={

@@ -29,17 +29,21 @@ func shareE2EIgnore(config *E2EConfig) error {
 	return nil
 }
 
-// decideSuites says for each suite of this system whether it runs, before any
-// of them starts, and returns those that do. staged is the tree of what is
-// staged, or "" when it could not be read.
-func decideSuites(w io.Writer, files []string, suites []E2ESuite, all bool, staged, goos string) []E2ESuite {
+// decideSuites says for each suite whether it runs, before any of them starts,
+// and returns those that do. staged is the tree of what is staged, or "" when
+// it could not be read. An on-demand suite can still be asked for while the
+// others run, so nothing is said of it yet (closeOnDemand).
+func decideSuites(w io.Writer, files []string, suites []E2ESuite, all bool, staged string, config E2EConfig) []E2ESuite {
 	var selected []E2ESuite
 	for _, suite := range suites {
-		if len(suite.OS) > 0 && !slices.Contains(suite.OS, goos) {
-			continue
-		}
 		decision := e2eDecision{runs: true, reason: "--all-files"}
-		if !all {
+		named := all && slices.Contains(config.Only, suite.Name)
+		switch {
+		case config.asksFor(suite.Name):
+			decision.reason = askedReason
+		case suite.OnDemand && !named:
+			continue
+		case !all:
 			decision = decideE2E(suite, files, staged)
 		}
 		printE2EDecision(w, suite, decision)

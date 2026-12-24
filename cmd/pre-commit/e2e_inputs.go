@@ -260,7 +260,7 @@ func announceUnusedE2E(w io.Writer, files []string, config E2EConfig, goos strin
 		return
 	}
 	suites = slices.DeleteFunc(slices.Clone(suites), func(s E2ESuite) bool {
-		return len(s.Inputs) == 0 || !s.files().Reason(files).Runs()
+		return len(s.Inputs) == 0 || s.OnDemand || config.asksFor(s.Name) || !s.files().Reason(files).Runs()
 	})
 	if len(suites) == 0 {
 		return

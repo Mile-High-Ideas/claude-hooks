@@ -67,6 +67,7 @@ commit-queue requeue issue-12 1       # ... or at any position; it reruns when s
 commit-queue swap issue-12 hotfix-3   # hotfix-3 takes issue-12's slot; issue-12 goes to #2
 commit-queue skip issue-12 "Tests mobile" "End-to-end tests"
 commit-queue skip issue-12 --all        # let it commit without its remaining checks
+commit-queue with-e2e issue-12 mobile,mobile-android   # run these e2e suites, whatever it changes
 commit-queue pause issue-12           # freeze a running commit's checks; it keeps its slot
 commit-queue resume issue-12          # let it go on from where it stopped
 ```
@@ -126,6 +127,29 @@ commit-queue resume issue-12          # let it go on from where it stopped
     worker has started, it is kept, and applies as the checks there start.
   - A run queued by an older `commit-queue`, and a slot held with `acquire`,
     refuse it.
+- **Run e2e on demand.** A suite with `"onDemand": true` in `e2eConfig.suites`
+  runs in no commit unless someone asks for it. The dashboard has a button for
+  each, such as **Run iOS e2e**, and one for a group with more than one (**Run
+  mobile e2e**). `commit-queue with-e2e <name> <suite>[,<suite>]` asks the same,
+  by the suites' names in the config, and `commit-queue run --with-e2e
+  <suite>[,<suite>] <name> ...` from the start; both take any suite of the config,
+  and an agent may use them, since they only add checks. A suite that was asked for
+  runs whatever the commit changed, also when it passed before on the same content.
+  The run is marked **iOS e2e asked for**, in the history too, and `status` says so.
+
+  A waiting run can take a request back (**Don't run iOS e2e**, or `with-e2e
+  --undo`). A running one takes requests until its e2e check is over: a suite asked
+  for while others run starts after them. After that the button is disabled and
+  `with-e2e` refuses, both saying why; put the run back in line and ask while it
+  waits. A request that arrives just as the check ends is marked **asked too late**.
+  In a run split over two machines each part closes for its own suites, and a part
+  with nothing else to run closes as it starts. A run whose e2e is skipped refuses a
+  request until that is taken back, and a skip of the suite wins over a request.
+
+  A hook that runs checks on a worker forwards `COMMIT_QUEUE_WITH_E2E` there, as it
+  does `COMMIT_QUEUE_SKIP`. A request made mid-run travels as a mid-run skip does.
+  The worker's `pre-commit` must know on-demand suites: an older one runs them by
+  their `paths`. `pre-commit -h` lists `-with-e2e` when it does.
 - **Skip e2e.** Every waiting run of a repo whose `.pre-commit.json` turns on
   `features.e2e` has a **Skip e2e** toggle (**Run e2e** takes it back), and `commit-queue run --skip-e2e <name> ...` asks the same
   from the start; an agent's shell is refused it, as with `skip`. It skips
@@ -219,8 +243,9 @@ These requests travel in `<state>/control/<repo>/<name>.json`. The runner
 passes its path to the hooks as `COMMIT_QUEUE_CONTROL`, and removes it when
 the run ends. When the commit starts, the runner also sets
 `COMMIT_QUEUE_SKIP` to the skip list at that moment (comma-separated step
-names). pre-commit honors both. A hook that runs checks on another machine
-forwards `COMMIT_QUEUE_SKIP` there, since the control file stays here.
+names), and `COMMIT_QUEUE_WITH_E2E` to the e2e suites it was asked to run.
+pre-commit honors these. A hook that runs checks on another machine
+forwards both variables there, since the control file stays here.
 
 A stopped or requeued commit can leave the worktree as its checks left it,
 for example half-formatted if the formatter was cut off; a requeued run

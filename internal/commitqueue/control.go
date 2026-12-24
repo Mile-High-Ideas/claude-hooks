@@ -22,6 +22,9 @@ type RunControl struct {
 	RequeueHeld bool `json:"requeueHeld,omitempty"`
 	// Skip names steps the run's pre-commit check should skip.
 	Skip []string `json:"skip,omitempty"`
+	// WithE2E names the e2e suites, as their config does, that someone asked
+	// this run to run (Queue.AskE2E).
+	WithE2E []string `json:"withE2E,omitempty"`
 	// StopAt, when above zero, is when someone asked the run to stop (Unix
 	// milliseconds), and StopBy from where (Options.Source). With RequeueAt it
 	// goes back in line instead of ending.

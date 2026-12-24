@@ -60,7 +60,7 @@ func TestAPendingSuiteShowsItsLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := stateRun("now", StateRunning, func(r *Run) {
-		r.Plan = ReadStepPlan(worktree, stagedFiles{files: []string{"apps/mobile/a.ts"}, known: true}, true)
+		r.Plan = ReadStepPlan(worktree, stagedFiles{files: []string{"apps/mobile/a.ts"}, known: true}, true, nil)
 	}, nil)
 	view := runningView(run, stateNowMs, nil, &typicalCache{byMode: map[TestMode]map[string]*float64{}})
 	for _, pending := range view.Pending {

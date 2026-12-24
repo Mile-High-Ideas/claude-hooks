@@ -53,6 +53,24 @@ export interface E2ESkip {
   suites?: string[]
 }
 
+/** Which e2e suites someone asked for. */
+export interface E2EAsk {
+  text: string
+  suites: string[]
+}
+
+/** An e2e suite that runs only when someone asks for it. */
+export interface OnDemandSuite {
+  /** Its name in the config, which a request gives. */
+  suite: string
+  step: string
+  name: string
+  group?: string
+  state: "offered" | "asked" | "started" | "closed"
+  /** Asked for after the run took no more requests. */
+  tooLate?: boolean
+}
+
 export interface SuiteGroup {
   group: string
   steps: string[]
@@ -92,6 +110,8 @@ export interface Run {
   where: Where | null
   testMode: TestMode | null
   e2eSkip?: E2ESkip
+  e2eAsk?: E2EAsk
+  onDemand?: OnDemandSuite[]
 }
 
 export interface RunningRun extends Run {
@@ -114,6 +134,8 @@ export interface WaitingRun {
   target?: string
   hasE2E?: boolean
   e2eSkip?: E2ESkip
+  e2eAsk?: E2EAsk
+  onDemand?: OnDemandSuite[]
   suiteGroups?: SuiteGroup[]
   scheduled?: boolean
   canSkipChecks?: boolean
