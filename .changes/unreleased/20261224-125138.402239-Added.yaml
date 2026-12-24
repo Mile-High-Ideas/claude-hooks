@@ -1,3 +1,0 @@
-kind: Added
-body: 'An e2e suite can run on demand (`onDemand` in `e2eConfig.suites`): commits leave it out unless someone asks for it, with a button on the dashboard, `commit-queue run --with-e2e`, `commit-queue with-e2e` or `pre-commit --with-e2e`'
-time: 2026-12-24T12:51:38.402239-07:00
