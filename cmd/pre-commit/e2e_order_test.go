@@ -140,6 +140,7 @@ func TestEachSuiteWaitsForItsOwn(t *testing.T) {
 // An own order never lets a suite start before the files its pass is recorded
 // for are staged.
 func TestStagingChecksComeBeforeAnOwnOrder(t *testing.T) {
+	pretendCPUs(t, 8)
 	config := &Config{}
 	config.E2E.StartAfter = []string{"tests"}
 	if got := stagingChecks(config); len(got) != 0 {

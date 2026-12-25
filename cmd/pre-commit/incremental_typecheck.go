@@ -281,9 +281,9 @@ func (it *IncrementalTypecheck) RunBuffered() (string, error) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	// The exit code is ignored: success is decided from the filtered errors.
-	if err := steps.run(it.step, cmd); errors.Is(err, errStepSkipped) {
-		return "", err
+	runErr := steps.run(it.step, cmd)
+	if errors.Is(runErr, errStepSkipped) {
+		return "", runErr
 	}
 
 	// Combine output
@@ -299,6 +299,11 @@ func (it *IncrementalTypecheck) RunBuffered() (string, error) {
 			output.WriteString("\n")
 		}
 		return output.String(), fmt.Errorf("found %d typecheck error(s) in changed files", len(errors))
+	}
+
+	if err := compilerUnfinished(runErr, len(parseTypeScriptErrors(tscOutput))); err != nil {
+		output.WriteString(tscOutput)
+		return output.String(), err
 	}
 
 	fmt.Fprintf(&output, "   ✅ Type check passed for %d file(s)\n", len(relativePaths))

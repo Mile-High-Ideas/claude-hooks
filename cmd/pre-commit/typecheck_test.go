@@ -433,6 +433,7 @@ func TestShouldFilterErrorWithDefaults(t *testing.T) {
 }
 
 func TestBuildTypecheckCmd(t *testing.T) {
+	pretendCPUs(t, 8)
 	boolPtr := func(b bool) *bool { return &b }
 
 	// mkApp creates a temp app dir whose node_modules/.bin holds the given tools,

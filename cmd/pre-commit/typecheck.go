@@ -49,6 +49,9 @@ func buildTypecheckCmd(packageManager, filter, appPath string, tf TypecheckFilte
 			args = append(args, "--skipLibCheck")
 		}
 	}
+	if bin == "tsgo" && smallMachine() {
+		args = append(args, "--checkers", "1")
+	}
 
 	// Prefer the project's installed compiler.
 	if local, ok := resolveNodeBin(appPath, bin); ok {
@@ -218,9 +221,9 @@ func runFilteredTypecheckBuffered(appName, appPath, filter, packageManager strin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	// The exit code is ignored: success is decided from the filtered errors.
-	if err := steps.run("Typecheck "+appName, cmd); errors.Is(err, errStepSkipped) {
-		return "", err
+	runErr := steps.run("Typecheck "+appName, cmd)
+	if errors.Is(runErr, errStepSkipped) {
+		return "", runErr
 	}
 
 	// Combine stdout and stderr (tsc writes errors to stdout)
@@ -258,6 +261,11 @@ func runFilteredTypecheckBuffered(appName, appPath, filter, packageManager strin
 			output.WriteString("\n")
 		}
 		return output.String(), fmt.Errorf("found %d typecheck error(s)", len(realErrors))
+	}
+
+	if err := compilerUnfinished(runErr, len(errors)); err != nil {
+		output.WriteString(tscOutput)
+		return output.String(), err
 	}
 
 	return output.String(), nil

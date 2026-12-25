@@ -547,6 +547,9 @@ Enable/disable checks with boolean flags. Some checks support extended configura
 - **excludePaths**: File paths to exclude from type checking
 - **skipLibCheck**: Skip checking `.d.ts` files (default: true for compatibility)
 - **useBuildMode**: Use `tsc -b` instead of `tsc --noEmit` (default: false)
+- **useTsgo**: Use `tsgo` (TypeScript 7) instead of `tsc` (default: false)
+
+Filtering decides which errors count, never whether the compiler ran. A type check that was killed, crashed, or failed without naming an error in a file fails the commit as "did not finish".
 
 #### Linting Configuration
 
@@ -1237,6 +1240,8 @@ The tool runs checks in parallel for performance:
 - Multiple apps' lint/typecheck run concurrently
 - Tests for different apps run concurrently
 - Independent checks run simultaneously
+
+On a machine with 4 CPUs or fewer the heavy ones take turns instead, because together they run past their time limits and out of memory: the apps' type checks run one at a time, `tsgo` with `--checkers 1`; the oracles start after the unit tests; and the end-to-end suites also wait for the type checks and the oracles.
 
 Reports are written sequentially after all jobs complete to avoid race conditions.
 

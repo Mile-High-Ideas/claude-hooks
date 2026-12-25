@@ -610,7 +610,7 @@ func run() error {
 	e2eConfig := withAskedSuites(withNamedSuites(config.E2E, e2eSuites), withE2E)
 	e2eWaitsFor := e2eStartAfter(config)
 	if suitesStartApart(e2eConfig, stagedFiles, allFiles, runtime.GOOS) {
-		e2eConfig.startChecks = &startChecks{signals: signals, startAfter: e2eConfig.StartAfter}
+		e2eConfig.startChecks = &startChecks{signals: signals, startAfter: e2eWaitsFor}
 		e2eWaitsFor = stagingChecks(config)
 	}
 
@@ -625,6 +625,8 @@ func run() error {
 					announceUnusedE2E(os.Stdout, stagedFiles, e2eConfig, runtime.GOOS)
 				}
 				waitForE2EStart(os.Stdout, signals, e2eWaitsFor)
+			} else if before := heavyChecksBefore(configKey); len(before) > 0 {
+				signals.waitFor(before)
 			}
 			err := runCheck(os.Stdout, displayName, configKey, fn)
 			collectResult(configKey, err)
