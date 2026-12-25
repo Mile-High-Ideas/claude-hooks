@@ -243,16 +243,19 @@ func runTypecheckTo(w io.Writer, apps map[string]AppConfig, appFiles map[string]
 	}
 
 	if !compactMode() {
-		_, _ = fmt.Fprintf(w, "Typechecking %d app(s) in parallel...\n\n", len(jobs))
+		_, _ = fmt.Fprintf(w, "Typechecking %d app(s), %d at a time...\n\n", len(jobs), typechecksAtOnce(len(jobs)))
 	}
 
 	var wg sync.WaitGroup
 	results := make([]AppCheckResult, len(jobs))
+	slots := make(chan struct{}, typechecksAtOnce(len(jobs)))
 
 	for i, job := range jobs {
 		wg.Add(1)
 		go func(idx int, j phaseJob) {
 			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
 
 			appCheck := "Typecheck " + j.name
 			requested := !beginStep(os.Stdout, appCheck)

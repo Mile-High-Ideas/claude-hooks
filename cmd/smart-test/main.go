@@ -55,7 +55,7 @@ func main() {
 func run() error {
 	// Check if testing is enabled
 	if !isTestingEnabled() {
-		os.Exit(0)
+		return nil
 	}
 
 	// Read JSON from stdin
@@ -66,13 +66,13 @@ func run() error {
 
 	// Only process PostToolUse events for Edit/Write/MultiEdit tools
 	if !shouldProcess(event) {
-		os.Exit(0)
+		return nil
 	}
 
 	// Get the file path that was edited
 	filePath, ok := event.ToolInput["file_path"].(string)
 	if !ok || filePath == "" {
-		os.Exit(0)
+		return nil
 	}
 
 	// Change to the directory containing the edited file
@@ -92,7 +92,7 @@ func run() error {
 
 	// Check if file should be skipped
 	if shouldSkipFile(filePath, ignorePatterns) {
-		os.Exit(0)
+		return nil
 	}
 
 	// Collect errors
@@ -115,7 +115,7 @@ func run() error {
 	projectType := detectProjectType()
 	if len(projectType.Languages) == 0 {
 		// No recognized project type, exit silently
-		os.Exit(0)
+		return nil
 	}
 
 	// Try project commands (make test or scripts/test.sh)

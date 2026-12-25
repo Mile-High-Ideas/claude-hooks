@@ -49,10 +49,10 @@ func stageGenerated(paths []string) error {
 }
 
 // e2eStartAfter is the checks the end-to-end suites wait for: those configured,
-// and those that stage files.
+// those that stage files, and on a small machine the other heavy ones.
 func e2eStartAfter(config *Config) []string {
 	names := slices.Clone(config.E2E.StartAfter)
-	for _, check := range stagingChecks(config) {
+	for _, check := range append(stagingChecks(config), heavyChecksBefore("e2e")...) {
 		if !slices.Contains(names, check) {
 			names = append(names, check)
 		}

@@ -1,0 +1,3 @@
+kind: Fixed
+body: A type check that was killed or crashed fails the commit instead of passing with no errors found
+time: 2026-12-24T17:45:24.453108805-07:00
