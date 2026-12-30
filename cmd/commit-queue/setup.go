@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -21,7 +20,10 @@ func setupEnv(worktree, script string, log io.Writer) ([]string, error) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(worktree, script)
 	}
-	cmd := exec.Command(path)
+	cmd, err := setupCommand(path)
+	if err != nil {
+		return nil, fmt.Errorf("setup script %s: %w", script, err)
+	}
 	cmd.Dir = worktree
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout

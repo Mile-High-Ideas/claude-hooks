@@ -629,6 +629,9 @@ echo "PATH=$HOME/.nvm/versions/node/v24.19.0/bin:$PATH"
 echo "TMPDIR=$(git rev-parse --git-common-dir)/convex-tmp"
 ```
 
+On Windows a shell script runs with the bash that Git for Windows installs, not
+with WSL's. Paths it prints must be ones Windows programs can read (`C:/...`).
+
 ## Log format
 
 The log keeps the line formats of the shell queue this replaced, so one parser
