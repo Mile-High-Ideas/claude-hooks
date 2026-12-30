@@ -1,3 +1,0 @@
-kind: Fixed
-body: 'commit-queue: run a shell setup script with Git''s bash on Windows, where it could not start and every queued commit failed'
-time: 2026-12-30T11:25:33.076962-07:00
