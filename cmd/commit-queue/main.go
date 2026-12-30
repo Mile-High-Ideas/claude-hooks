@@ -23,6 +23,7 @@
 //	commit-queue handoff <worker label>
 //	commit-queue worker pick|list|lib
 //	commit-queue target <name> <auto|local|worker>
+//	commit-queue inbox serve|follow
 //	commit-queue version
 //
 // `run` is the usual entry point. Start it detached so it outlives the
@@ -72,6 +73,7 @@ const usage = `usage:
   commit-queue handoff <label>   from a hook: free this run's local slot while its checks run on a worker
   commit-queue worker pick|list|lib  the remote worker pool (~/.config/claude-hooks/workers.json)
   commit-queue target <name> <auto|local|worker>  where a waiting run's checks run
+  commit-queue inbox serve|follow  the runs that cloud sessions report, on the machine that receives them
   commit-queue version          the version this binary was built as (also --version)
 
 Global flag (before the command): --slots <n>, or COMMIT_QUEUE_SLOTS.
@@ -209,6 +211,8 @@ func dispatch(args []string, out, errOut io.Writer) int {
 		return setRunTarget(cmdArgs[0], cmdArgs[1], out, errOut)
 	case "worker":
 		return runWorker(cmdArgs, out, errOut)
+	case "inbox":
+		return runInbox(cmdArgs, out, errOut)
 	case "version":
 		return printVersion(out)
 	default:

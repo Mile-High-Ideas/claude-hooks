@@ -228,6 +228,24 @@ export interface QueueState {
   version: { running: string; installed?: string }
   /** The server's --window. Absent from servers older than this page. */
   defaultWindow?: number
+  /** Absent without an inbox, and from servers older than this page. */
+  cloud?: CloudView
+}
+
+/** A cloud session's run. The page can only look at it. */
+export interface CloudRun {
+  id: string
+  sessionUrl?: string
+  /** Unfinished, but its session has stopped reporting. */
+  lost?: boolean
+  /** The time its elapsed times are measured to. */
+  asOf: number
+  run: RunningRun
+}
+
+export interface CloudView {
+  runs: CloudRun[]
+  problem?: string
 }
 
 export type FileKind = "text" | "image" | "video" | "html" | "other"

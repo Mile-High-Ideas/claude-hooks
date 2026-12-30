@@ -1,4 +1,5 @@
 import { useDashboard } from "@/components/dashboard/dashboard-context"
+import { CloudSheet } from "@/components/dashboard/cloud-sheet"
 import { SidePanel } from "@/components/dashboard/side-panel"
 import {
   AbandonedSummary,
@@ -39,6 +40,15 @@ export function RunSheet({
 }) {
   const { state } = useDashboard()
   if (!selection) return null
+  if (selection.cloudId)
+    return (
+      <CloudSheet
+        id={selection.cloudId}
+        name={selection.name}
+        open={open}
+        onOpenChange={onOpenChange}
+      />
+    )
   const found = findRun(state, selection)
   const about = [found?.run.branch, found?.run.subject].filter(Boolean)
   return (

@@ -322,6 +322,53 @@ Where it shows:
   (`{"location":"local"|"remote"|"mixed","label":"..."}`), so the history and
   statistics keep it after the logs are gone.
 
+## Runs in cloud sessions
+
+A cloud session (Claude Code on the web) commits in its own container, with a
+queue of its own. The dashboard on your machine can show those runs, in a
+**Cloud** section: the current step, the timeline, the end of the log, the
+result and a link to the session. It can only watch them. Their report files
+stay in the session, and they count in neither the slots nor the statistics.
+
+The session cannot reach your machine, nor your machine the session, so a
+machine that is always on holds an inbox between them:
+
+```text
+cloud session  --https-->  inbox  --ssh-->  dashboard
+```
+
+1. **On the inbox's machine**, keep this running:
+
+   ```bash
+   commit-queue inbox serve --host 0.0.0.0 --port 4181 --from 192.0.2.10
+   ```
+
+   Put it behind something that checks who sends, such as a Cloudflare Tunnel
+   with an Access service token: the inbox itself only looks at the address a
+   report comes from. `--from` names the proxy's address, and without it the
+   inbox takes nothing from other machines. Reports can only be added over
+   HTTP, never read. It keeps the newest 100 runs, for 48 hours, in
+   `~/.local/state/claude-hooks/cloud-inbox` (`--dir` for another folder).
+2. **In the cloud environment**, set `COMMIT_QUEUE_INBOX` to the inbox's
+   address, such as `https://inbox.example.com`. `commit-queue run` then sends
+   the run every 3 seconds, with the last 64 KB of its log, and once more when
+   it ends. The proxy's token belongs in the environment's network secrets,
+   which add it to each request; `commit-queue` never sees it. A run goes on as
+   usual when the inbox does not answer, and its log says so once.
+3. **On the dashboard's machine**, name the inbox's ssh host in
+   `~/.config/claude-hooks/workers.json`:
+
+   ```json
+   { "cloudInbox": "tower-ci", "workers": [] }
+   ```
+
+   The dashboard reads the inbox with `ssh <host> commit-queue inbox follow`,
+   and connects again by itself after a sleep or a lost connection.
+
+A run whose session has not reported for 45 seconds shows as **lost contact**:
+the session ended, or lost its network. The section shows the last 24 hours, and
+is not there without a `cloudInbox`.
+
 ## Remote worker pool
 
 Several repositories on this machine can send their pre-commit checks to the
@@ -524,6 +571,7 @@ The page refreshes every two seconds. It lists each run on one line, and a click
   What a hook does itself shows as a step when it prints the lines pre-commit prints:
   `  ▶ 14:05:09 Name` as it starts, then `  ✅ Name (14:05:32, 23s)` or `  ❌ …`.
   Time after the last step that nothing names is **Finish (hooks, git)**.
+- **Cloud:** the runs of cloud sessions, when this machine has an inbox (see "Runs in cloud sessions").
 - **Waiting:** the line in serving order. Drag a row to reorder it, or drop it on a running commit to swap them. Its sheet moves it up or down, picks a target with a workers file (see "Targets and scheduling"), skips checks, or cancels it.
 - **Recent:** the newest finished runs. A run's sheet says how it went, which checks wrote findings, its timeline and its reports.
 - **Abandoned:** runs whose runner is gone, when there are any, with a way to clear them.

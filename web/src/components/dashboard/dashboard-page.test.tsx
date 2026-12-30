@@ -5,7 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { DashboardPage } from "@/components/dashboard/dashboard-page"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import type { OnDemandSuite, QueueState, RunningRun } from "@/lib/types"
+import type {
+  CloudRun,
+  OnDemandSuite,
+  QueueState,
+  RunningRun,
+} from "@/lib/types"
 import { queueState, runningRun, step, waitingRun } from "@/test-state"
 
 interface Post {
@@ -361,4 +366,66 @@ it("shows stats over the server's window, and the changelog", async () => {
   await userEvent.keyboard("{Escape}")
   const changelog = await openSheet("Changelog of v1")
   expect(await changelog.findByText("flag")).toBeTruthy()
+})
+
+function cloudRun(more: Partial<CloudRun> = {}): CloudRun {
+  const run = runningRun({
+    name: "far",
+    steps: [step("Tests web", { result: "running", durationMs: null })],
+  })
+  return { id: "s/app/far@0", asOf: 10000, run, ...more }
+}
+
+it("shows cloud runs, which can only be watched", async () => {
+  await show(
+    queueState({
+      cloud: {
+        runs: [
+          cloudRun({ sessionUrl: "https://claude.ai/code/session_1" }),
+          cloudRun({
+            id: "done",
+            run: runningRun({ name: "done", state: "finished", exitCode: 0 }),
+          }),
+        ],
+      },
+    })
+  )
+  const section = within(screen.getByRole("region", { name: "Cloud" }))
+  expect(section.getByText("Tests web")).toBeTruthy()
+  expect(section.queryByText("lost contact")).toBeNull()
+  const sheet = await openSheet("far")
+  expect(
+    sheet.getByRole("link", { name: "Open the session" }).getAttribute("href")
+  ).toBe("https://claude.ai/code/session_1")
+  expect(sheet.queryByRole("button", { name: /Stop|Skip|Pause/ })).toBeNull()
+})
+
+it("reads a cloud run's log", async () => {
+  await show(queueState({ cloud: { runs: [cloudRun()] } }))
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) =>
+      path === "/api/cloud/log?id=s%2Fapp%2Ffar%400"
+        ? new Response("the last line")
+        : Response.json(queueState({ cloud: { runs: [cloudRun()] } }))
+    )
+  )
+  const sheet = await openSheet("far")
+  await userEvent.click(sheet.getByRole("tab", { name: "Log" }))
+  expect(await sheet.findByText("the last line")).toBeTruthy()
+})
+
+it("says when a cloud run or the inbox is lost", async () => {
+  await show(
+    queueState({
+      cloud: { runs: [cloudRun({ lost: true })], problem: "Cannot read it" },
+    })
+  )
+  expect(screen.getByText("lost contact")).toBeTruthy()
+  expect(screen.getByText("Cannot read it")).toBeTruthy()
+})
+
+it("has no Cloud section without an inbox", async () => {
+  await show(queueState())
+  expect(screen.queryByRole("region", { name: "Cloud" })).toBeNull()
 })

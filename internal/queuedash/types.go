@@ -479,4 +479,6 @@ type DashboardState struct {
 	// DefaultWindow is how many runs the statistics cover unless the page asks
 	// otherwise (--window).
 	DefaultWindow int `json:"defaultWindow"`
+	// Cloud is the runs of cloud sessions; nil on a machine with no inbox.
+	Cloud *CloudView `json:"cloud,omitempty"`
 }

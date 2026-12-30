@@ -81,6 +81,9 @@ func runCommit(name, worktree string, gitArgs []string, slotsFlag int, opts runO
 	}
 	defer func() { _ = logFile.Close() }()
 
+	shared := shareRun(q, repo, name, logPath, logFile)
+	defer shared.finish()
+
 	code := 1
 	args, message, err := keepMessageFiles(gitArgs, abs, filepath.Join(dir, name+".msg"))
 	if err != nil {
@@ -90,6 +93,7 @@ func runCommit(name, worktree string, gitArgs []string, slotsFlag int, opts runO
 		code = queueAndCommit(q, cfg, repo, name, abs, args, opts, logFile)
 		message.remove()
 	}
+	shared.quiet()
 	if err := writeExit(exitPath, code); err != nil {
 		say(logFile, "[run-commit] could not write exit code: %v\n", err)
 	}

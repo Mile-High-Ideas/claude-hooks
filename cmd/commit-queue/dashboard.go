@@ -15,6 +15,7 @@ import (
 
 	claudehooks "github.com/milehighideas/claude-hooks"
 	"github.com/milehighideas/claude-hooks/internal/buildinfo"
+	"github.com/milehighideas/claude-hooks/internal/cloudinbox"
 	"github.com/milehighideas/claude-hooks/internal/queuedash"
 )
 
@@ -87,6 +88,8 @@ func runDashboard(args []string, slotsFlag int, out, errOut io.Writer) int {
 	dash.SetPageDir(o.page)
 	dash.SetTargets(poolTargets)
 	dash.SetDevices(poolDevices(q.Dir()))
+	cloud := cloudinbox.NewFollower(cloudInboxHost, cloudinbox.SSH)
+	dash.SetCloud(cloud)
 	version := buildinfo.Version()
 	dash.SetVersion(version, claudehooks.Changelog, installedVersionReader(version))
 	state, ingested, err := dash.State(o.window)
@@ -100,6 +103,7 @@ func runDashboard(args []string, slotsFlag int, out, errOut io.Writer) int {
 	}
 	// The queue keeps runs off workers this probe finds down.
 	go probeWorkersForever(context.Background(), q.Dir(), errOut)
+	go cloud.Run(context.Background())
 	addr := net.JoinHostPort(o.host, strconv.Itoa(o.port))
 	say(out, "Commit queue dashboard %s on http://%s (state: %s, %d runs backfilled)\n", version, addr, q.Dir(), ingested)
 	server := &http.Server{Addr: addr, Handler: dash.Handler(), ReadHeaderTimeout: 10 * time.Second}

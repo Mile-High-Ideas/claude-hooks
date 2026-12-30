@@ -79,12 +79,16 @@ type file struct {
 	// as "M4".
 	LocalLabel string   `json:"localLabel"`
 	Workers    []Worker `json:"workers"`
+	// CloudInbox is the ssh host that runs `commit-queue inbox serve`, whose
+	// cloud runs the dashboard shows.
+	CloudInbox string `json:"cloudInbox"`
 }
 
 // Pool is a loaded workers file.
 type Pool struct {
 	Workers    []Worker
 	LocalLabel string
+	CloudInbox string
 }
 
 // DefaultPath is the workers file this machine uses: WorkersFileEnv, else
@@ -133,7 +137,7 @@ func LoadPool(path string) (Pool, error) {
 	if label == "" {
 		label = DefaultLocalLabel
 	}
-	return Pool{Workers: workers, LocalLabel: label}, nil
+	return Pool{Workers: workers, LocalLabel: label, CloudInbox: strings.TrimSpace(f.CloudInbox)}, nil
 }
 
 // normalize fills in defaults and refuses a list that cannot work.
