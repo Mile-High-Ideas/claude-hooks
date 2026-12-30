@@ -5,6 +5,7 @@ import {
   DashboardContext,
   useDashboard,
 } from "@/components/dashboard/dashboard-context"
+import { CloudSection } from "@/components/dashboard/cloud-section"
 import {
   AbandonedSection,
   RecentSection,
@@ -48,6 +49,7 @@ function Lists({
           if (waiting) void actions.swap(running, waiting)
         }}
       />
+      <CloudSection />
       <WaitingSection draggedId={drag?.id ?? null} onDragId={onDragId} />
       <AbandonedSection />
       <RecentSection />
@@ -84,8 +86,8 @@ export function DashboardPage() {
   const [drag, setDrag] = useState<Drag | null>(null)
 
   const openRun = useCallback((run: Selection) => {
-    const { repoKey, name, finishedId } = run
-    setSelection({ repoKey, name, finishedId })
+    const { repoKey, name, finishedId, cloudId } = run
+    setSelection({ repoKey, name, finishedId, cloudId })
     setSheet("run")
   }, [])
 

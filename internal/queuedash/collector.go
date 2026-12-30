@@ -128,6 +128,11 @@ func (c *Collector) readRuns(now time.Time, holders map[string]bool) ([]Run, err
 	return runs, nil
 }
 
+// runsDir is the folder of a repository's run logs.
+func (c *Collector) runsDir(repoKey string) string {
+	return filepath.Join(c.queue.Dir(), "runs", repoKey)
+}
+
 func logNames(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -204,7 +209,7 @@ func (c *Collector) readRun(dir, repoKey, name string, now time.Time, holders ma
 // asked to be, and which someone asked for; nil for none. held is whether it
 // holds a slot.
 func (c *Collector) E2ERequestsOf(repoKey, name string, held bool, now time.Time) (*E2ESkip, *E2EAsk) {
-	run, ok := c.readRun(filepath.Join(c.queue.Dir(), "runs", repoKey), repoKey, name, now,
+	run, ok := c.readRun(c.runsDir(repoKey), repoKey, name, now,
 		map[string]bool{repoKey + "/" + name: held})
 	if !ok || run.State == StateFinished {
 		return nil, nil

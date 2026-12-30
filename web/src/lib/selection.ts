@@ -7,6 +7,8 @@ export interface Selection {
   name: string
   /** Set for a finished run: names are used again by later commits. */
   finishedId?: string
+  /** Set for a cloud session's run, which the queue here does not have. */
+  cloudId?: string
 }
 
 export type Found =

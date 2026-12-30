@@ -30,6 +30,7 @@ type Dashboard struct {
 	changelog     string
 	installed     func() string
 	pageDir       string
+	cloud         CloudSource
 
 	mu       sync.Mutex
 	lastAt   time.Time
@@ -71,6 +72,9 @@ func (d *Dashboard) State(window int) (DashboardState, int, error) {
 	state.Devices = d.currentDevices(scan.Slots)
 	state.Version = d.currentVersion()
 	state.DefaultWindow = d.defaultWindow
+	if d.cloud != nil {
+		state.Cloud = d.cloud.View(now)
+	}
 	return state, scan.Ingested, nil
 }
 
@@ -101,7 +105,8 @@ func (d *Dashboard) scan() (Scan, error) {
 // /api/runs/target, which picks where a waiting run's checks run. GET
 // /api/runs/reports?id=<run id> lists a run's analysis reports, and
 // /reports/<escaped run id>/<path> serves one of them. GET /api/changelog is
-// the running version's changelog.
+// the running version's changelog, and GET /api/cloud/log?id=<id> the end of a
+// cloud run's log.
 func (d *Dashboard) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", d.servePage)
@@ -127,6 +132,7 @@ func (d *Dashboard) Handler() http.Handler {
 	mux.HandleFunc("/api/runs/pause", d.handlePauseRun)
 	mux.HandleFunc("/api/runs/target", d.handleSetTarget)
 	mux.HandleFunc("/api/runs/reports", d.handleListReports)
+	mux.HandleFunc("/api/cloud/log", d.handleCloudLog)
 	mux.HandleFunc(ReportsPrefix, d.handleReportFile)
 	return mux
 }

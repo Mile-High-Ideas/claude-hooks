@@ -77,15 +77,20 @@ function pendingTime(run: RunningRun, step: PendingStep): string {
   return `~${duration(step.typicalMs)}`
 }
 
-/** A running commit's checks: running ones first, the ones to come last. */
+/**
+ * A running commit's checks: running ones first, the ones to come last.
+ * readOnly leaves out the skip buttons.
+ */
 export function StepList({
   run,
   listing,
   onOpenReport,
+  readOnly = false,
 }: {
   run: RunningRun
   listing: ReportListing | null
   onOpenReport: (path: string) => void
+  readOnly?: boolean
 }) {
   return (
     <ItemGroup className="gap-0 has-data-[size=xs]:gap-0">
@@ -101,7 +106,9 @@ export function StepList({
             hint={step.note ?? undefined}
           >
             <StepWhereMark run={run.where} step={step.where} />
-            {running && <SkipControl run={run} step={step} running />}
+            {running && !readOnly && (
+              <SkipControl run={run} step={step} running />
+            )}
             <Time>{stepTime(step)}</Time>
             <StepReportButton
               step={step}
@@ -123,7 +130,7 @@ export function StepList({
           ]}
         >
           <StepWhereMark run={run.where} step={step.where} />
-          <SkipControl run={run} step={step} />
+          {!readOnly && <SkipControl run={run} step={step} />}
           <Time>{pendingTime(run, step)}</Time>
         </StepRow>
       ))}
